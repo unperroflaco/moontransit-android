@@ -154,6 +154,10 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == LOCATION_PERMISSION && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) requestLocation();
         else if (requestCode == LOCATION_PERMISSION) statusText.setText("Permiso de ubicación denegado.");
+        else if (requestCode == NOTIFICATION_PERMISSION) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) toggleMonitoring();
+            else predictionText.setText("Sin permiso de notificaciones. Puedes seguir haciendo búsquedas manuales.");
+        }
     }
 
     private void updateMoon() {
