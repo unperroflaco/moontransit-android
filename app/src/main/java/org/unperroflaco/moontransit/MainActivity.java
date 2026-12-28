@@ -2,6 +2,11 @@ package org.unperroflaco.moontransit;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.os.Build;
+import android.os.Handler;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.location.Location;
@@ -36,9 +41,17 @@ public class MainActivity extends Activity {
     private static final double EARTH_KM = 6371.0;
     private static final double MOON_LIMIT_DEG = 0.30;
     private static final int PREDICTION_SECONDS = 180;
+    private static final String CHANNEL_ID = "moontransit_alerts";
+    private static final int NOTIFICATION_PERMISSION = 42;
+    private static final long MONITOR_INTERVAL_MS = 30000L;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private LocationManager locationManager;
     private TextView statusText, moonText, aircraftText, predictionText;
+    private Button monitorButton;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean monitoring = false;
+    private String lastAlertKey = "";
+    private long lastAlertTime = 0L;
     private double latitude = Double.NaN, longitude = Double.NaN, observerAltitudeM = 0.0;
     private boolean hasLocation = false;
 
@@ -46,6 +59,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
         buildScreen();
+        createNotificationChannel();
         requestLocation();
     }
 
@@ -72,6 +86,9 @@ public class MainActivity extends Activity {
         Button aircraftButton = button("BUSCAR TRÁNSITOS LUNARES");
         root.addView(aircraftButton);
         aircraftButton.setOnClickListener(v -> loadAircraft());
+        monitorButton = button("ACTIVAR VIGILANCIA AUTOMÁTICA");
+        root.addView(monitorButton);
+        monitorButton.setOnClickListener(v -> toggleMonitoring());
         addGap(root, 18);
         root.addView(text("POSIBLES TRÁNSITOS", 18, true, Color.WHITE));
         predictionText = text("Pulsa «Buscar tránsitos lunares» para analizar los aviones recibidos.", 14, false, Color.LTGRAY);
@@ -81,7 +98,7 @@ public class MainActivity extends Activity {
         aircraftText = text("Todavía no se ha realizado ninguna consulta.", 14, false, Color.LTGRAY);
         root.addView(aircraftText);
         addGap(root, 22);
-        root.addView(text("VERSIÓN 0.2.0 · PREDICCIÓN EXPERIMENTAL\n\nSe proyecta la posición de cada avión durante los próximos 3 minutos usando su rumbo y velocidad ADS-B. Se compara su posición aparente con la Luna desde tu GPS. Las predicciones son orientativas: dependen de la cobertura, latencia y precisión de los datos ADS-B y del modelo astronómico. Mantén la cámara preparada y confirma visualmente el cruce.", 12, false, Color.rgb(170, 180, 198)));
+        root.addView(text("VERSIÓN 0.3.0 · VIGILANCIA AUTOMÁTICA\n\nSe proyecta la posición de cada avión durante los próximos 3 minutos usando su rumbo y velocidad ADS-B. Se compara su posición aparente con la Luna desde tu GPS. Las predicciones son orientativas: dependen de la cobertura, latencia y precisión de los datos ADS-B y del modelo astronómico. Mantén la cámara preparada y confirma visualmente el cruce.", 12, false, Color.rgb(170, 180, 198)));
         setContentView(scroll);
     }
 
@@ -180,6 +197,39 @@ public class MainActivity extends Activity {
         return new double[]{norm(Math.toDegrees(az)), Math.toDegrees(alt)};
     }
 
+    private void toggleMonitoring() {
+        if (monitoring) {
+            monitoring = false; handler.removeCallbacks(monitorRunnable);
+            monitorButton.setText("ACTIVAR VIGILANCIA AUTOMÁTICA");
+            predictionText.setText("Vigilancia detenida."); return;
+        }
+        if (!hasLocation) { predictionText.setText("Primero actualiza tu ubicación GPS."); requestLocation(); return; }
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION); return;
+        }
+        monitoring = true; monitorButton.setText("DETENER VIGILANCIA AUTOMÁTICA");
+        predictionText.setText("Vigilancia activa: consulta cada 30 segundos mientras esta pantalla permanezca abierta.");
+        loadAircraft(); handler.postDelayed(monitorRunnable, MONITOR_INTERVAL_MS);
+    }
+    private final Runnable monitorRunnable = new Runnable() {
+        @Override public void run() { if (monitoring) { loadAircraft(); handler.postDelayed(this, MONITOR_INTERVAL_MS); } }
+    };
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Avisos de tránsito lunar", NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription("Posibles cruces de aviones frente a la Luna.");
+            ((NotificationManager)getSystemService(Context.NOTIFICATION_SERVICE)).createNotificationChannel(channel);
+        }
+    }
+    private void notifyTransit(Candidate c) {
+        long now = System.currentTimeMillis();
+        if (c.callsign.equals(lastAlertKey) && now-lastAlertTime < 180000L) return;
+        lastAlertKey = c.callsign; lastAlertTime = now;
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL_ID) : new Notification.Builder(this);
+        b.setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Posible tránsito lunar: " + c.callsign)
+         .setContentText("Cruce estimado en " + c.seconds + " segundos. ¡Prepara la cámara!").setAutoCancel(true);
+        ((NotificationManager)getSystemService(Context.NOTIFICATION_SERVICE)).notify(7301,b.build());
+    }
     private void loadAircraft() {
         if (!hasLocation) { predictionText.setText("Primero necesitamos obtener tu ubicación GPS."); return; }
         predictionText.setText("Consultando aviones y calculando posibles cruces…");
@@ -235,6 +285,7 @@ public class MainActivity extends Activity {
                 int shown = 0;
                 for (Candidate c : candidates) {
                     if (c.bestSep <= MOON_LIMIT_DEG) {
+                        if (monitoring && c.seconds > 0 && c.seconds <= 60 && moonNow[1] > 0) notifyTransit(c);
                         predictions.append("🎯 ").append(c.callsign).append("\n");
                         predictions.append(c.seconds == 0 ? "Ya está dentro del umbral estimado" : "Posible cruce en unos " + c.seconds + " s").append("\n");
                         predictions.append(String.format(Locale.getDefault(), "Separación mínima: %.3f° · ahora: %.2f°\nAltitud: %.0f ft · velocidad: %.0f kt · rumbo: %.0f°\n\n",
@@ -306,5 +357,6 @@ public class MainActivity extends Activity {
         return Math.toDegrees(Math.acos(dot));
     }
 
-    @Override protected void onDestroy() { super.onDestroy(); executor.shutdownNow(); }
+    @Override protected void onPause() { super.onPause(); if (monitoring) { monitoring=false; handler.removeCallbacks(monitorRunnable); if (monitorButton != null) monitorButton.setText("ACTIVAR VIGILANCIA AUTOMÁTICA"); } }
+    @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy(); executor.shutdownNow(); }
 }
