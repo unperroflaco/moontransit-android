@@ -162,9 +162,16 @@ public class MainActivity extends Activity {
         double zh = r*Math.sin(Math.toRadians(v+w))*Math.sin(Math.toRadians(i));
         double eps = Math.toRadians(23.4393 - 3.563E-7*d);
         double xe = xh, ye = yh*Math.cos(eps) - zh*Math.sin(eps), ze = yh*Math.sin(eps) + zh*Math.cos(eps);
-        double ra = Math.atan2(ye, xe), dec = Math.atan2(ze, Math.sqrt(xe*xe+ye*ye));
         double T = (jd - 2451545.0)/36525.0;
         double gmst = norm(280.46061837 + 360.98564736629*(jd-2451545.0) + 0.000387933*T*T - T*T*T/38710000.0);
+        // Topocentric correction: subtract the observer's geocentric position from the Moon vector.
+        double sidereal = Math.toRadians(norm(gmst + lon));
+        double phiObs = Math.toRadians(lat);
+        double obsX = Math.cos(phiObs)*Math.cos(sidereal);
+        double obsY = Math.cos(phiObs)*Math.sin(sidereal);
+        double obsZ = Math.sin(phiObs);
+        xe -= obsX; ye -= obsY; ze -= obsZ;
+        double ra = Math.atan2(ye, xe), dec = Math.atan2(ze, Math.sqrt(xe*xe+ye*ye));
         double ha = Math.toRadians(norm(gmst + lon - Math.toDegrees(ra)));
         if (ha > Math.PI) ha -= 2*Math.PI;
         double phi = Math.toRadians(lat);
