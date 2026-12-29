@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
     private static final long MONITOR_INTERVAL_MS = 30000L;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private LocationManager locationManager;
-    private TextView statusText, moonText, sunText, aircraftText, predictionText;
+    private TextView statusText, aircraftText, predictionText;
     private RadarView radarView;
     private Button monitorButton;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -79,16 +79,10 @@ public class MainActivity extends Activity {
         scroll.addView(root);
 
         root.addView(text("MOON TRANSIT", 27, true, Color.WHITE));
-        root.addView(text("Detector de oportunidades fotográficas lunares", 14, false, Color.LTGRAY));
+        root.addView(text("Detector de tránsitos frente a la Luna y el Sol", 14, false, Color.LTGRAY));
         addGap(root, 22);
         statusText = text("Buscando ubicación GPS…", 15, true, Color.rgb(135, 205, 255));
         root.addView(statusText);
-        addGap(root, 14);
-        moonText = text("🌙  Calculando posición de la Luna…", 17, true, Color.WHITE);
-        root.addView(moonText);
-        addGap(root, 10);
-        sunText = text("☀️  Calculando posición del Sol…", 17, true, Color.rgb(255, 205, 110));
-        root.addView(sunText);
         addGap(root, 18);
         root.addView(text("RADAR CELESTE Y DE AVIONES", 18, true, Color.WHITE));
         root.addView(text("Tu posición está en el centro. Los anillos representan alturas sobre el horizonte.", 12, false, Color.LTGRAY));
@@ -131,7 +125,7 @@ public class MainActivity extends Activity {
         aircraftText = text("Todavía no se ha realizado ninguna consulta.", 14, false, Color.LTGRAY);
         root.addView(aircraftText);
         addGap(root, 22);
-        root.addView(text("VERSIÓN 0.6.1 · RADAR LUNA + SOL\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
+        root.addView(text("VERSIÓN 0.6.2 · RADAR LUNA + SOL\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
         setContentView(scroll);
     }
 
@@ -198,8 +192,7 @@ public class MainActivity extends Activity {
         double[] p = moonPosition(new Date(), latitude, longitude);
         double[] sun = sunPosition(new Date(), latitude, longitude);
         if (radarView != null) radarView.setCelestial(p, sun);
-        moonText.setText(String.format(Locale.getDefault(), "🌙  LUNA\nAzimut: %.1f°\nAltura sobre el horizonte: %.1f°\n%s", p[0], p[1], p[1] > 0 ? "Visible sobre el horizonte." : "Bajo el horizonte."));
-        sunText.setText(String.format(Locale.getDefault(), "☀️  SOL\nAzimut: %.1f°\nAltura sobre el horizonte: %.1f°\n%s", sun[0], sun[1], sun[1] > -1.0 ? "En zona de horizonte/visible: búsqueda solar activa." : "Bajo el horizonte: sin búsqueda solar ahora."));
+
     }
 
     // Approximate geocentric lunar orbit converted to local azimuth and altitude.
