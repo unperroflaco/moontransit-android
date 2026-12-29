@@ -367,6 +367,7 @@ public class MainActivity extends Activity {
                 ArrayList<Candidate> candidates = new ArrayList<Candidate>();
                 final ArrayList<RadarTarget> radarTargets = new ArrayList<RadarTarget>();
                 int count = aircraft == null ? 0 : aircraft.length();
+                int validAircraftCount = 0;
                 Date now = new Date();
                 final String queryTimestamp = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(now);
                 double[] moonNow = moonPosition(now, obsLat, obsLon);
@@ -379,6 +380,7 @@ public class MainActivity extends Activity {
                     double altitudeFt = altitudeFeet(a.opt("alt_baro"));
                     double speedKt = a.optDouble("gs", Double.NaN), track = a.optDouble("track", Double.NaN);
                     if (!finite(planeLat) || !finite(planeLon) || !finite(altitudeFt) || !finite(speedKt) || !finite(track)) continue;
+                    validAircraftCount++;
                     double planeAltM = altitudeFt * 0.3048;
                     double[] planeDirection = apparentDirection(obsLat, obsLon, obsAlt, planeLat, planeLon, planeAltM);
                     double horizontalDistanceKm = haversineKm(obsLat, obsLon, planeLat, planeLon);
@@ -416,7 +418,7 @@ public class MainActivity extends Activity {
                 });
                 StringBuilder predictions = new StringBuilder();
                 predictions.append("Consulta realizada: ").append(queryTimestamp).append("\n");
-                predictions.append("Aviones con posición y velocidad válidas: ").append(candidates.size()).append("\n");
+                predictions.append("Aviones con posición y velocidad válidas: ").append(validAircraftCount).append("\n");
                 predictions.append("Ventana: próximos 3 minutos · umbral: ").append(String.format(Locale.US, "%.2f°", MOON_LIMIT_DEG)).append("\n\n");
                 int shown = 0;
                 for (Candidate c : candidates) {
@@ -432,7 +434,7 @@ public class MainActivity extends Activity {
                 }
                 if (shown == 0) predictions.append("No se ha encontrado ningún posible cruce lunar ni solar en los próximos 3 minutos. Ventana solar configurada: -1° a +" + solarLimit + "°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo.");
                 StringBuilder traffic = new StringBuilder();
-                traffic.append("Consulta realizada: ").append(queryTimestamp).append("\nAeronaves recibidas: ").append(count).append("\nCon datos utilizables: ").append(candidates.size()).append("\nFuente: adsb.lol\n\n");
+                traffic.append("Consulta realizada: ").append(queryTimestamp).append("\nAeronaves recibidas: ").append(count).append("\nCon datos utilizables: ").append(validAircraftCount).append("\nFuente: adsb.lol\n\n");
                 for (int i=0; i<Math.min(candidates.size(), 12); i++) {
                     Candidate c = candidates.get(i);
                     traffic.append(c.callsign).append(" · separación mínima ").append(String.format(Locale.US, "%.2f°", c.bestSep)).append("\n");
