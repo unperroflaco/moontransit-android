@@ -351,7 +351,7 @@ public class MainActivity extends Activity {
         executor.execute(() -> {
             HttpURLConnection connection = null;
             try {
-                String endpoint = String.format(Locale.US, "https://api.adsb.lol/v2/lat/%.4f/lon/%.4f/dist/250", obsLat, obsLon);
+                String endpoint = String.format(Locale.US, "https://api.adsb.lol/v2/point/%.4f/%.4f/250", obsLat, obsLon);
                 connection = (HttpURLConnection)new URL(endpoint).openConnection();
                 connection.setRequestMethod("GET"); connection.setConnectTimeout(12000); connection.setReadTimeout(12000);
                 connection.setRequestProperty("User-Agent", "MoonTransit-Android/0.2");
@@ -363,7 +363,11 @@ public class MainActivity extends Activity {
                 while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
                 in.close();
                 JSONObject json = new JSONObject(new String(out.toByteArray(), "UTF-8"));
-                JSONArray aircraft = json.optJSONArray("aircraft");
+                JSONArray aircraft = json.optJSONArray("ac");
+                if (aircraft == null) aircraft = json.optJSONArray("aircraft");
+                String apiMessage = json.optString("msg", "sin mensaje");
+                int apiTotal = json.optInt("total", aircraft == null ? 0 : aircraft.length());
+                long apiDataTime = json.optLong("now", 0L);
                 ArrayList<Candidate> candidates = new ArrayList<Candidate>();
                 final ArrayList<RadarTarget> radarTargets = new ArrayList<RadarTarget>();
                 int count = aircraft == null ? 0 : aircraft.length();
@@ -434,7 +438,9 @@ public class MainActivity extends Activity {
                 }
                 if (shown == 0) predictions.append("No se ha encontrado ningún posible cruce lunar ni solar en los próximos 3 minutos. Ventana solar configurada: -1° a +" + solarLimit + "°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo.");
                 StringBuilder traffic = new StringBuilder();
-                traffic.append("Consulta realizada: ").append(queryTimestamp).append("\nAeronaves recibidas: ").append(count).append("\nCon datos utilizables: ").append(validAircraftCount).append("\nFuente: adsb.lol\n\n");
+                traffic.append("Consulta realizada: ").append(queryTimestamp).append("\nServidor ADS-B: ").append(apiMessage).append("\nTotal indicado por servidor: ").append(apiTotal).append("\nAeronaves recibidas: ").append(count).append("\nCon datos utilizables: ").append(validAircraftCount).append("\n");
+                if (apiDataTime > 0) traffic.append("Datos del servidor (UTC): ").append(new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US).format(new Date(apiDataTime))).append("\n");
+                traffic.append("Fuente: adsb.lol · radio: 250 millas náuticas\n\n");
                 for (int i=0; i<Math.min(candidates.size(), 12); i++) {
                     Candidate c = candidates.get(i);
                     traffic.append(c.callsign).append(" · separación mínima ").append(String.format(Locale.US, "%.2f°", c.bestSep)).append("\n");
