@@ -12,6 +12,7 @@ import androidx.work.Constraints;
 import androidx.work.ExistingPeriodicWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.PeriodicWorkRequest;
+import androidx.work.OneTimeWorkRequest;
 import androidx.work.WorkManager;
 import java.util.concurrent.TimeUnit;
 import android.content.Context;
@@ -89,6 +90,8 @@ public class MainActivity extends Activity {
         sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
         rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
         buildScreen();
+        monitoring = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("monitoring", false);
+        if (monitoring && monitorButton != null) monitorButton.setText("DETENER VIGILANCIA AUTOMÁTICA");
         createNotificationChannel();
         requestLocation();
     }
@@ -315,6 +318,7 @@ public class MainActivity extends Activity {
                 PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(AircraftMonitorWorker.class, selected, TimeUnit.MINUTES)
                     .setConstraints(constraints).build();
                 WorkManager.getInstance(this).enqueueUniquePeriodicWork(MONITOR_WORK, ExistingPeriodicWorkPolicy.REPLACE, request);
+                WorkManager.getInstance(this).enqueue(new OneTimeWorkRequest.Builder(AircraftMonitorWorker.class).setConstraints(constraints).build());
                 monitoring = true;
                 monitorButton.setText("DETENER VIGILANCIA AUTOMÁTICA");
                 predictionText.setText("Vigilancia activa cada " + intervals[which] + ". Android realizará las consultas aunque la pantalla esté apagada. El intervalo real puede retrasarse por el ahorro de batería.");
@@ -657,6 +661,6 @@ public class MainActivity extends Activity {
         return Math.toDegrees(Math.acos(dot));
     }
 
-    @Override protected void onPause() { stopCompass(); super.onPause(); if (monitoring) { monitoring=false; handler.removeCallbacks(monitorRunnable); if (monitorButton != null) monitorButton.setText("ACTIVAR VIGILANCIA AUTOMÁTICA"); } }
+    @Override protected void onPause() { stopCompass(); super.onPause(); }
     @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy(); executor.shutdownNow(); }
 }
