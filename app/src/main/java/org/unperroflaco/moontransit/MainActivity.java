@@ -434,7 +434,7 @@ public class MainActivity extends Activity {
                 String endpoint = String.format(Locale.US, "https://api.adsb.lol/v2/point/%.4f/%.4f/%d", obsLat, obsLon, radiusNm);
                 connection = (HttpURLConnection)new URL(endpoint).openConnection();
                 connection.setRequestMethod("GET"); connection.setConnectTimeout(12000); connection.setReadTimeout(12000);
-                connection.setRequestProperty("User-Agent", "MoonTransit-Android/0.10.3");
+                connection.setRequestProperty("User-Agent", "MoonTransit-Android/0.10.4");
                 int code = connection.getResponseCode();
                 if (code != 200) throw new Exception("HTTP " + code);
                 java.io.InputStream in = connection.getInputStream();
