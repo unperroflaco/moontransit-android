@@ -34,6 +34,7 @@ public class AircraftMonitorWorker extends Worker {
     public Result doWork() {
         Context context = getApplicationContext();
         android.content.SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        if (!prefs.getBoolean("monitoring", false) || isStopped()) return Result.success();
         String lat = prefs.getString("latitude", null);
         String lon = prefs.getString("longitude", null);
         if (lat == null || lon == null) {
@@ -45,12 +46,13 @@ public class AircraftMonitorWorker extends Worker {
         int radiusNm = (int)Math.ceil(radiusKm / 1.852);
         HttpURLConnection connection = null;
         try {
+            if (!prefs.getBoolean("monitoring", false) || isStopped()) return Result.success();
             String endpoint = String.format(Locale.US, "https://api.adsb.lol/v2/point/%s/%s/%d", lat, lon, radiusNm);
             connection = (HttpURLConnection) new URL(endpoint).openConnection();
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(15000);
-            connection.setRequestProperty("User-Agent", "MoonTransit-Android/0.10.1");
+            connection.setRequestProperty("User-Agent", "MoonTransit-Android/0.10.2");
             int code = connection.getResponseCode();
             if (code != 200) throw new Exception("HTTP " + code);
             InputStream in = connection.getInputStream();
