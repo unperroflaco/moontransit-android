@@ -54,6 +54,9 @@ public class MainActivity extends Activity {
     private long lastAlertTime = 0L;
     private double latitude = Double.NaN, longitude = Double.NaN, observerAltitudeM = 0.0;
     private boolean hasLocation = false;
+    // Ventana solar: límite inferior fijo de -1° y límite superior configurable de +12° a +20°.
+    private int solarMaxAltitude = 12;
+    private TextView solarRangeText;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -82,6 +85,24 @@ public class MainActivity extends Activity {
         addGap(root, 10);
         sunText = text("☀️  Calculando posición del Sol…", 17, true, Color.rgb(255, 205, 110));
         root.addView(sunText);
+        addGap(root, 10);
+        root.addView(text("VENTANA DE BÚSQUEDA SOLAR", 15, true, Color.WHITE));
+        solarRangeText = text("De −1° a +12°", 14, true, Color.rgb(255, 205, 110));
+        root.addView(solarRangeText);
+        SeekBar solarRange = new SeekBar(this);
+        solarRange.setMax(8);
+        solarRange.setProgress(0);
+        root.addView(solarRange);
+        root.addView(text("Desliza para ampliar el límite superior hasta +20°.", 12, false, Color.LTGRAY));
+        solarRange.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                solarMaxAltitude = 12 + progress;
+                solarRangeText.setText("De −1° a +" + solarMaxAltitude + "°");
+                if (hasLocation) updateMoon();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
         addGap(root, 18);
         Button gpsButton = button("ACTUALIZAR UBICACIÓN");
         root.addView(gpsButton);
@@ -101,7 +122,7 @@ public class MainActivity extends Activity {
         aircraftText = text("Todavía no se ha realizado ninguna consulta.", 14, false, Color.LTGRAY);
         root.addView(aircraftText);
         addGap(root, 22);
-        root.addView(text("VERSIÓN 0.4.0 · LUNA + SOL\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol bajo (amanecer/anochecer). Los tránsitos solares solo deben fotografiarse con un filtro solar fotográfico adecuado colocado delante del objetivo. El Sol bajo sigue siendo peligroso sin filtro. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
+        root.addView(text("VERSIÓN 0.5.0 · LUNA + SOL\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
         setContentView(scroll);
     }
 
@@ -256,7 +277,7 @@ public class MainActivity extends Activity {
         if (c.callsign.equals(lastAlertKey) && now-lastAlertTime < 180000L) return;
         lastAlertKey = c.callsign; lastAlertTime = now;
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(this, CHANNEL_ID) : new Notification.Builder(this);
-        b.setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Posible tránsito lunar: " + c.callsign)
+        b.setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Posible tránsito: " + c.callsign)
          .setContentText("Cruce estimado en " + c.seconds + " segundos. ¡Prepara la cámara!").setAutoCancel(true);
         ((NotificationManager)getSystemService(Context.NOTIFICATION_SERVICE)).notify(7301,b.build());
     }
@@ -287,7 +308,7 @@ public class MainActivity extends Activity {
                 Date now = new Date();
                 double[] moonNow = moonPosition(now, obsLat, obsLon);
                 double[] sunNow = sunPosition(now, obsLat, obsLon);
-                boolean solarWindow = sunNow[1] >= -1.0 && sunNow[1] <= 12.0;
+                boolean solarWindow = sunNow[1] >= -1.0 && sunNow[1] <= solarLimit;
                 for (int i=0; aircraft != null && i<count; i++) {
                     JSONObject a = aircraft.optJSONObject(i);
                     if (a == null || !a.has("lat") || !a.has("lon")) continue;
@@ -308,7 +329,7 @@ public class MainActivity extends Activity {
                         double sep = angularSeparation(moonFuture, apparentDirection(obsLat, obsLon, obsAlt, future[0], future[1], planeAltM));
                         if (sep < bestSep) { bestSep = sep; bestSeconds = seconds; }
                         double[] sunFuture = sunPosition(futureTime, obsLat, obsLon);
-                        if (sunFuture[1] >= -1.0 && sunFuture[1] <= 12.0) {
+                        if (sunFuture[1] >= -1.0 && sunFuture[1] <= solarLimit) {
                             double sunSep = angularSeparation(sunFuture, apparentDirection(obsLat, obsLon, obsAlt, future[0], future[1], planeAltM));
                             if (sunSep < bestSunSep) { bestSunSep = sunSep; bestSunSeconds = seconds; }
                         }
@@ -328,7 +349,7 @@ public class MainActivity extends Activity {
                 for (Candidate c : candidates) {
                     if (c.bestSep <= MOON_LIMIT_DEG) {
                         boolean solar = c.callsign.startsWith("SOL · ");
-                        if (monitoring && c.seconds > 0 && c.seconds <= 60 && (!solar || solarWindow)) notifyTransit(c);
+                        if (monitoring && c.seconds > 0 && c.seconds <= 60) notifyTransit(c);
                         predictions.append(solar ? "☀️ " : "🌙 ").append(c.callsign).append("\n");
                         predictions.append(c.seconds == 0 ? "Ya está dentro del umbral estimado" : "Posible cruce en unos " + c.seconds + " s").append("\n");
                         predictions.append(String.format(Locale.getDefault(), "Separación mínima: %.3f° · ahora: %.2f°\nAltitud: %.0f ft · velocidad: %.0f kt · rumbo: %.0f°\n\n",
@@ -336,7 +357,7 @@ public class MainActivity extends Activity {
                         shown++;
                     }
                 }
-                if (shown == 0) predictions.append("No se ha encontrado ningún posible cruce lunar ni solar en los próximos 3 minutos. La búsqueda solar solo se activa cuando el Sol está entre -1° y 12° de altura; requiere filtro solar fotográfico delante del objetivo.");
+                if (shown == 0) predictions.append("No se ha encontrado ningún posible cruce lunar ni solar en los próximos 3 minutos. Ventana solar configurada: -1° a +" + solarLimit + "°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo.");
                 StringBuilder traffic = new StringBuilder();
                 traffic.append("Aeronaves recibidas: ").append(count).append("\nCon datos utilizables: ").append(candidates.size()).append("\nFuente: adsb.lol\n\n");
                 for (int i=0; i<Math.min(candidates.size(), 12); i++) {
