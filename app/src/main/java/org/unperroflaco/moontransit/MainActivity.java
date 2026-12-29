@@ -102,16 +102,45 @@ public class MainActivity extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(20), dp(28), dp(20), dp(24));
+        root.setPadding(dp(20), dp(18), dp(20), dp(24));
         root.setBackgroundColor(Color.rgb(10, 17, 34));
         scroll.addView(root);
 
-        root.addView(text("MOON TRANSIT", 27, true, Color.WHITE));
-        root.addView(text("Detector de tránsitos frente a la Luna y el Sol", 14, false, Color.LTGRAY));
-        addGap(root, 22);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView appTitle = text("MOON TRANSIT", 25, true, Color.WHITE);
+        header.addView(appTitle, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        TextView menuButton = text("☰", 30, true, Color.WHITE);
+        menuButton.setGravity(android.view.Gravity.CENTER);
+        menuButton.setContentDescription("Abrir menú de ajustes");
+        menuButton.setBackgroundColor(Color.TRANSPARENT);
+        menuButton.setPadding(dp(12), dp(4), dp(4), dp(4));
+        menuButton.setClickable(true);
+        menuButton.setFocusable(true);
+        header.addView(menuButton, new LinearLayout.LayoutParams(dp(52), dp(48)));
+        root.addView(header);
+        root.addView(text("Detector de tránsitos frente a la Luna y el Sol", 13, false, Color.LTGRAY));
+
+        LinearLayout menuPanel = new LinearLayout(this);
+        menuPanel.setOrientation(LinearLayout.VERTICAL);
+        menuPanel.setPadding(dp(14), dp(12), dp(14), dp(12));
+        menuPanel.setBackgroundColor(Color.rgb(20, 34, 55));
+        menuPanel.setVisibility(View.GONE);
+        LinearLayout.LayoutParams menuParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        menuParams.topMargin = dp(8);
+        root.addView(menuPanel, menuParams);
+        menuButton.setOnClickListener(v -> {
+            boolean open = menuPanel.getVisibility() != View.VISIBLE;
+            menuPanel.setVisibility(open ? View.VISIBLE : View.GONE);
+            menuButton.setText(open ? "×" : "☰");
+            menuButton.setContentDescription(open ? "Cerrar menú" : "Abrir menú de ajustes");
+        });
+
         statusText = text("Buscando ubicación GPS…", 15, true, Color.rgb(135, 205, 255));
         root.addView(statusText);
-        addGap(root, 18);
+        addGap(root, 12);
         root.addView(text("RADAR CELESTE Y DE AVIONES", 18, true, Color.WHITE));
         root.addView(text("Tu posición está en el centro. Los anillos representan alturas sobre el horizonte.", 12, false, Color.LTGRAY));
         compassSwitch = new Switch(this);
@@ -132,15 +161,18 @@ public class MainActivity extends Activity {
         });
         radarView = new RadarView(this);
         root.addView(radarView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360)));
-        addGap(root, 18);
-        root.addView(text("VENTANA DE BÚSQUEDA SOLAR", 15, true, Color.WHITE));
+
+        addGap(menuPanel, 4);
+        menuPanel.addView(text("AJUSTES DE BÚSQUEDA", 17, true, Color.WHITE));
+        addGap(menuPanel, 8);
+        menuPanel.addView(text("VENTANA DE BÚSQUEDA SOLAR", 15, true, Color.WHITE));
         solarRangeText = text("De −1° a +12°", 14, true, Color.rgb(255, 205, 110));
-        root.addView(solarRangeText);
+        menuPanel.addView(solarRangeText);
         SeekBar solarRange = new SeekBar(this);
         solarRange.setMax(8);
-        solarRange.setProgress(0);
-        root.addView(solarRange);
-        root.addView(text("Desliza para ampliar el límite superior hasta +20°.", 12, false, Color.LTGRAY));
+        solarRange.setProgress(solarMaxAltitude - 12);
+        menuPanel.addView(solarRange);
+        menuPanel.addView(text("Desliza para ampliar el límite superior hasta +20°.", 12, false, Color.LTGRAY));
         solarRange.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 solarMaxAltitude = 12 + progress;
@@ -151,16 +183,16 @@ public class MainActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
 
-        addGap(root, 16);
-        root.addView(text("DISTANCIA DE BÚSQUEDA", 15, true, Color.WHITE));
+        addGap(menuPanel, 12);
+        menuPanel.addView(text("DISTANCIA DE BÚSQUEDA", 15, true, Color.WHITE));
         searchRadiusKm = getSharedPreferences(PREFS, MODE_PRIVATE).getInt("searchRadiusKm", 50);
         distanceRangeText = text("Radio: " + searchRadiusKm + " km", 14, true, Color.rgb(135, 205, 255));
-        root.addView(distanceRangeText);
+        menuPanel.addView(distanceRangeText);
         SeekBar distanceRange = new SeekBar(this);
         distanceRange.setMax(95);
         distanceRange.setProgress(searchRadiusKm - 5);
-        root.addView(distanceRange);
-        root.addView(text("Desliza para ajustar el radio entre 5 y 100 kilómetros.", 12, false, Color.LTGRAY));
+        menuPanel.addView(distanceRange);
+        menuPanel.addView(text("Desliza para ajustar el radio entre 5 y 100 kilómetros.", 12, false, Color.LTGRAY));
         distanceRange.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
                 searchRadiusKm = 5 + progress;
@@ -170,29 +202,34 @@ public class MainActivity extends Activity {
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
         });
-        addGap(root, 18);
+
+        addGap(menuPanel, 14);
+        menuPanel.addView(text("ACCIONES", 17, true, Color.WHITE));
         Button gpsButton = button("ACTUALIZAR UBICACIÓN");
-        root.addView(gpsButton);
+        menuPanel.addView(gpsButton);
         gpsButton.setOnClickListener(v -> requestLocation());
         Button aircraftButton = button("BUSCAR TRÁNSITOS");
-        root.addView(aircraftButton);
+        menuPanel.addView(aircraftButton);
         aircraftButton.setOnClickListener(v -> loadAircraft());
         monitorButton = button("ACTIVAR VIGILANCIA AUTOMÁTICA");
-        root.addView(monitorButton);
+        menuPanel.addView(monitorButton);
         monitorButton.setOnClickListener(v -> toggleMonitoring());
         Button closeButton = button("CERRAR APLICACIÓN");
-        root.addView(closeButton);
+        menuPanel.addView(closeButton);
         closeButton.setOnClickListener(v -> closeApplication());
+
+        addGap(menuPanel, 14);
+        menuPanel.addView(text("INFORMACIÓN", 17, true, Color.WHITE));
+        menuPanel.addView(text("VERSIÓN 0.10.4 · VIGILANCIA AUTOMÁTICA\n\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
+
         addGap(root, 18);
         root.addView(text("POSIBLES TRÁNSITOS", 18, true, Color.WHITE));
-        predictionText = text("Pulsa «Buscar tránsitos» para analizar los aviones recibidos.", 14, false, Color.LTGRAY);
+        predictionText = text("Pulsa «Buscar tránsitos» desde el menú para analizar los aviones recibidos.", 14, false, Color.LTGRAY);
         root.addView(predictionText);
         addGap(root, 20);
         root.addView(text("TRÁFICO AÉREO ANALIZADO", 18, true, Color.WHITE));
         aircraftText = text("Todavía no se ha realizado ninguna consulta.", 14, false, Color.LTGRAY);
         root.addView(aircraftText);
-        addGap(root, 22);
-        root.addView(text("VERSIÓN 0.10.3 · VIGILANCIA AUTOMÁTICA\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
         setContentView(scroll);
     }
 
