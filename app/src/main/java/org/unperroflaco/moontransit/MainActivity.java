@@ -189,7 +189,7 @@ public class MainActivity extends Activity {
         aircraftText = text("Todavía no se ha realizado ninguna consulta.", 14, false, Color.LTGRAY);
         root.addView(aircraftText);
         addGap(root, 22);
-        root.addView(text("VERSIÓN 0.9.0 · VIGILANCIA AUTOMÁTICA\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
+        root.addView(text("VERSIÓN 0.10.1 · VIGILANCIA AUTOMÁTICA\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
         setContentView(scroll);
     }
 
@@ -601,11 +601,11 @@ public class MainActivity extends Activity {
                     String message =
                             "Tipo de avión: " + nearest.aircraftType + "\n" +
                             "Matrícula: " + nearest.registration + "\n" +
+                            "¿Avión grande?: " + sizeText + "\n" +
                             "Distancia directa: " + String.format(Locale.getDefault(),"%.1f km",nearest.directKm) + "\n" +
                             "Altura: " + String.format(Locale.getDefault(),"%.0f m",nearest.altitudeFt * 0.3048) + "\n" +
                             "Velocidad: " + String.format(Locale.getDefault(),"%.0f km/h",nearest.speedKt * 1.852) + "\n" +
-                            "Mejor aproximación prevista a Sol/Luna: " + String.format(Locale.getDefault(),"%.3f grados",nearest.bestSeparation) + "\n" +
-                            "¿Avión grande?: " + sizeText;
+                            "Mejor aproximación prevista a Sol/Luna: " + String.format(Locale.getDefault(),"%.3f°",nearest.bestSeparation);
                     new AlertDialog.Builder(getContext()).setTitle("Datos del avión").setMessage(message).setPositiveButton("Cerrar",null).show();
                     performClick();
                 }
