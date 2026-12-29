@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
         aircraftText = text("Todavía no se ha realizado ninguna consulta.", 14, false, Color.LTGRAY);
         root.addView(aircraftText);
         addGap(root, 22);
-        root.addView(text("VERSIÓN 0.5.0 · LUNA + SOL\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
+        root.addView(text("VERSIÓN 0.6.0 · RADAR LUNA + SOL\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
         setContentView(scroll);
     }
 
@@ -329,8 +329,6 @@ public class MainActivity extends Activity {
                     if (!finite(planeLat) || !finite(planeLon) || !finite(altitudeFt) || !finite(speedKt) || !finite(track)) continue;
                     double planeAltM = altitudeFt * 0.3048;
                     double[] planeDirection = apparentDirection(obsLat, obsLon, obsAlt, planeLat, planeLon, planeAltM);
-                    float[] distance = new float[1];
-                    Location.distanceBetween(obsLat, obsLon, planeLat, planeLon, distance);
                     radarTargets.add(new RadarTarget(planeDirection[0], planeDirection[1]));
                     double currentSep = angularSeparation(moonNow, apparentDirection(obsLat, obsLon, obsAlt, planeLat, planeLon, planeAltM));
                     double bestSep = currentSep; int bestSeconds = 0;
@@ -431,7 +429,7 @@ public class MainActivity extends Activity {
             canvas.drawColor(Color.rgb(5, 14, 28));
             float cx = w / 2f, cy = h / 2f + dp(3);
             float radius = Math.min(w * 0.40f, h * 0.38f);
-            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(1.2f)); paint.setColor(grid);
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(1)); paint.setColor(grid);
             canvas.drawCircle(cx, cy, radius, paint);
             for (int elevation = 15; elevation <= 75; elevation += 15) {
                 float rr = radius * (90 - elevation) / 90f;
