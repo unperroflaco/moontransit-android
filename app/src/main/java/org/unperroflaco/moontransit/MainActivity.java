@@ -435,10 +435,16 @@ public class MainActivity extends Activity {
                     }
                     String callsign = a.optString("flight", "").trim();
                     if (callsign.length()==0) callsign = a.optString("hex", "Aeronave");
+                    String aircraftType = a.optString("t", "").trim();
+                    if (aircraftType.length() == 0) aircraftType = a.optString("desc", "No disponible").trim();
+                    if (aircraftType.length() == 0) aircraftType = "No disponible";
+                    String registration = a.optString("r", "").trim();
+                    if (registration.length() == 0) registration = "No disponible";
+                    String aircraftSize = aircraftSizeLabel(a.optString("category", ""));
                     boolean transitCandidate = bestSep <= MOON_LIMIT_DEG || bestSunSep <= MOON_LIMIT_DEG;
-                    radarTargets.add(new RadarTarget(callsign, planeDirection[0], planeDirection[1],
-                            horizontalDistanceKm, directDistanceKm, altitudeFt, speedKt, track,
-                            Math.min(bestSep, bestSunSep), transitCandidate));
+                    radarTargets.add(new RadarTarget(callsign, aircraftType, registration, aircraftSize,
+                            planeDirection[0], planeDirection[1], horizontalDistanceKm, directDistanceKm,
+                            altitudeFt, speedKt, track, Math.min(bestSep, bestSunSep), transitCandidate));
                     candidates.add(new Candidate("LUNA · " + callsign, altitudeFt, speedKt, track, currentSep, bestSep, bestSeconds));
                     if (bestSunSep < Double.POSITIVE_INFINITY) candidates.add(new Candidate("SOL · " + callsign, altitudeFt, speedKt, track, currentSunSep, bestSunSep, bestSunSeconds));
                 }
@@ -485,12 +491,14 @@ public class MainActivity extends Activity {
     }
 
     private static class RadarTarget {
-        final String callsign;
+        final String callsign, aircraftType, registration, aircraftSize;
         final double azimuth, altitude, horizontalKm, directKm, altitudeFt, speedKt, track, bestSeparation;
         final boolean candidate;
-        RadarTarget(String name, double az, double alt, double horizontal, double direct,
-                    double feet, double speed, double heading, double separation, boolean isCandidate) {
-            callsign=name; azimuth=az; altitude=alt; horizontalKm=horizontal; directKm=direct;
+        RadarTarget(String name, String type, String reg, String size, double az, double alt,
+                    double horizontal, double direct, double feet, double speed, double heading,
+                    double separation, boolean isCandidate) {
+            callsign=name; aircraftType=type; registration=reg; aircraftSize=size;
+            azimuth=az; altitude=alt; horizontalKm=horizontal; directKm=direct;
             altitudeFt=feet; speedKt=speed; track=heading; bestSeparation=separation; candidate=isCandidate;
         }
     }
@@ -587,18 +595,18 @@ public class MainActivity extends Activity {
                     if (d < dp(24) && d < nearestPx) { nearest=target; nearestPx=d; }
                 }
                 if (nearest != null) {
-                    String category = nearest.candidate ? "CANDIDATO A TRÁNSITO" :
-                            (nearest.horizontalKm > RADAR_NEAR_LIMIT_KM ? "TRÁFICO LEJANO" : "TRÁFICO CERCANO");
-                    String message = category + "\n\n" +
-                            "Distancia horizontal: " + String.format(Locale.getDefault(),"%.1f km",nearest.horizontalKm) + "\n" +
+                    String sizeText = "No se puede determinar";
+                    if ("GRANDE".equals(nearest.aircraftSize)) sizeText = "Sí";
+                    else if ("PEQUEÑO".equals(nearest.aircraftSize)) sizeText = "No";
+                    String message =
+                            "Tipo de avión: " + nearest.aircraftType + "\n" +
+                            "Matrícula: " + nearest.registration + "\n" +
                             "Distancia directa: " + String.format(Locale.getDefault(),"%.1f km",nearest.directKm) + "\n" +
-                            "Altitud: " + String.format(Locale.getDefault(),"%.0f ft",nearest.altitudeFt) + "\n" +
-                            "Altura sobre tu horizonte: " + String.format(Locale.getDefault(),"%.1f°",nearest.altitude) + "\n" +
-                            "Azimut: " + String.format(Locale.getDefault(),"%.1f°",nearest.azimuth) + "\n" +
-                            "Velocidad: " + String.format(Locale.getDefault(),"%.0f kt",nearest.speedKt) + "\n" +
-                            "Rumbo: " + String.format(Locale.getDefault(),"%.0f°",nearest.track) + "\n" +
-                            "Mejor aproximación prevista a Sol/Luna: " + String.format(Locale.getDefault(),"%.3f°",nearest.bestSeparation);
-                    new AlertDialog.Builder(getContext()).setTitle(nearest.callsign).setMessage(message).setPositiveButton("Cerrar",null).show();
+                            "Altura: " + String.format(Locale.getDefault(),"%.0f m",nearest.altitudeFt * 0.3048) + "\n" +
+                            "Velocidad: " + String.format(Locale.getDefault(),"%.0f km/h",nearest.speedKt * 1.852) + "\n" +
+                            "Mejor aproximación prevista a Sol/Luna: " + String.format(Locale.getDefault(),"%.3f grados",nearest.bestSeparation) + "\n" +
+                            "¿Avión grande?: " + sizeText;
+                    new AlertDialog.Builder(getContext()).setTitle("Datos del avión").setMessage(message).setPositiveButton("Cerrar",null).show();
                     performClick();
                 }
                 return true;
@@ -645,6 +653,14 @@ public class MainActivity extends Activity {
         Candidate(String c, double a, double s, double t, double now, double best, int sec) {
             callsign=c; altitudeFt=a; speedKt=s; track=t; currentSep=now; bestSep=best; seconds=sec;
         }
+    }
+
+    private String aircraftSizeLabel(String category) {
+        if (category == null) return "NO DETERMINADO";
+        String code = category.trim().toUpperCase(Locale.US);
+        if ("A3".equals(code) || "A4".equals(code) || "A5".equals(code)) return "GRANDE";
+        if ("A1".equals(code) || "A2".equals(code)) return "PEQUEÑO";
+        return "NO DETERMINADO";
     }
 
     private double altitudeFeet(Object value) {
