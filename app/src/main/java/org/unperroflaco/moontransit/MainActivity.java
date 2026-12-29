@@ -265,6 +265,7 @@ public class MainActivity extends Activity {
         predictionText.setText("Consultando aviones y calculando posibles cruces…");
         aircraftText.setText("Esperando datos ADS-B…");
         final double obsLat = latitude, obsLon = longitude, obsAlt = observerAltitudeM;
+        final int solarLimit = solarMaxAltitude;
         executor.execute(() -> {
             HttpURLConnection connection = null;
             try {
