@@ -6,6 +6,8 @@
     <application
         android:allowBackup="true"
         android:label="MoonTransit"
+        android:icon="@drawable/ic_moontransit"
+        android:roundIcon="@drawable/ic_moontransit"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="false">
         <activity android:name=".MainActivity" android:exported="true">
