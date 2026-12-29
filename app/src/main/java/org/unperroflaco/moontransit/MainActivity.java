@@ -8,6 +8,12 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.os.Build;
 import android.os.Handler;
+import androidx.work.Constraints;
+import androidx.work.ExistingPeriodicWorkPolicy;
+import androidx.work.NetworkType;
+import androidx.work.PeriodicWorkRequest;
+import androidx.work.WorkManager;
+import java.util.concurrent.TimeUnit;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.location.Location;
@@ -55,7 +61,8 @@ public class MainActivity extends Activity {
     private static final int PREDICTION_SECONDS = 180;
     private static final String CHANNEL_ID = "moontransit_alerts";
     private static final int NOTIFICATION_PERMISSION = 42;
-    private static final long MONITOR_INTERVAL_MS = 30000L;
+    private static final String MONITOR_WORK = "moontransit_aircraft_monitor";
+    private static final String PREFS = "moontransit_settings";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private LocationManager locationManager;
     private TextView statusText, aircraftText, predictionText;
@@ -204,6 +211,7 @@ public class MainActivity extends Activity {
     private void updateLocation(Location location) {
         latitude = location.getLatitude(); longitude = location.getLongitude();
         observerAltitudeM = location.hasAltitude() ? location.getAltitude() : 0.0;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("latitude", String.valueOf(latitude)).putString("longitude", String.valueOf(longitude)).putString("altitude", String.valueOf(observerAltitudeM)).apply();
         hasLocation = true;
         statusText.setText(String.format(Locale.getDefault(), "GPS: %.5f, %.5f", latitude, longitude));
         updateMoon();
@@ -284,22 +292,36 @@ public class MainActivity extends Activity {
     }
 
     private void toggleMonitoring() {
-        if (monitoring) {
-            monitoring = false; handler.removeCallbacks(monitorRunnable);
+        boolean active = getSharedPreferences(PREFS, MODE_PRIVATE).getBoolean("monitoring", false);
+        if (active) {
+            WorkManager.getInstance(this).cancelUniqueWork(MONITOR_WORK);
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("monitoring", false).apply();
+            monitoring = false;
             monitorButton.setText("ACTIVAR VIGILANCIA AUTOMÁTICA");
-            predictionText.setText("Vigilancia detenida."); return;
+            predictionText.setText("Vigilancia automática detenida.");
+            return;
         }
         if (!hasLocation) { predictionText.setText("Primero actualiza tu ubicación GPS."); requestLocation(); return; }
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_PERMISSION); return;
         }
-        monitoring = true; monitorButton.setText("DETENER VIGILANCIA AUTOMÁTICA");
-        predictionText.setText("Vigilancia activa: consulta cada 30 segundos mientras esta pantalla permanezca abierta.");
-        loadAircraft(); handler.postDelayed(monitorRunnable, MONITOR_INTERVAL_MS);
+        final String[] intervals = new String[]{"15 minutos", "30 minutos", "1 hora", "2 horas", "6 horas"};
+        final long[] minutes = new long[]{15, 30, 60, 120, 360};
+        new AlertDialog.Builder(this).setTitle("Frecuencia de vigilancia")
+            .setItems(intervals, (dialog, which) -> {
+                long selected = minutes[which];
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("solarLimit", solarMaxAltitude).putBoolean("monitoring", true).apply();
+                Constraints constraints = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
+                PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(AircraftMonitorWorker.class, selected, TimeUnit.MINUTES)
+                    .setConstraints(constraints).build();
+                WorkManager.getInstance(this).enqueueUniquePeriodicWork(MONITOR_WORK, ExistingPeriodicWorkPolicy.REPLACE, request);
+                monitoring = true;
+                monitorButton.setText("DETENER VIGILANCIA AUTOMÁTICA");
+                predictionText.setText("Vigilancia activa cada " + intervals[which] + ". Android realizará las consultas aunque la pantalla esté apagada. El intervalo real puede retrasarse por el ahorro de batería.");
+                loadAircraft();
+            }).setNegativeButton("Cancelar", null).show();
     }
-    private final Runnable monitorRunnable = new Runnable() {
-        @Override public void run() { if (monitoring) { loadAircraft(); handler.postDelayed(this, MONITOR_INTERVAL_MS); } }
-    };
+
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= 26) {
             NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Avisos de tránsito lunar", NotificationManager.IMPORTANCE_HIGH);
@@ -342,6 +364,7 @@ public class MainActivity extends Activity {
                 final ArrayList<RadarTarget> radarTargets = new ArrayList<RadarTarget>();
                 int count = aircraft == null ? 0 : aircraft.length();
                 Date now = new Date();
+                final String queryTimestamp = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(now);
                 double[] moonNow = moonPosition(now, obsLat, obsLon);
                 double[] sunNow = sunPosition(now, obsLat, obsLon);
                 boolean solarWindow = sunNow[1] >= -1.0 && sunNow[1] <= solarLimit;
@@ -388,6 +411,7 @@ public class MainActivity extends Activity {
                     @Override public int compare(Candidate x, Candidate y) { return Double.compare(x.bestSep, y.bestSep); }
                 });
                 StringBuilder predictions = new StringBuilder();
+                predictions.append("Consulta realizada: ").append(queryTimestamp).append("\n");
                 predictions.append("Aviones con posición y velocidad válidas: ").append(candidates.size()).append("\n");
                 predictions.append("Ventana: próximos 3 minutos · umbral: ").append(String.format(Locale.US, "%.2f°", MOON_LIMIT_DEG)).append("\n\n");
                 int shown = 0;
@@ -404,7 +428,7 @@ public class MainActivity extends Activity {
                 }
                 if (shown == 0) predictions.append("No se ha encontrado ningún posible cruce lunar ni solar en los próximos 3 minutos. Ventana solar configurada: -1° a +" + solarLimit + "°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo.");
                 StringBuilder traffic = new StringBuilder();
-                traffic.append("Aeronaves recibidas: ").append(count).append("\nCon datos utilizables: ").append(candidates.size()).append("\nFuente: adsb.lol\n\n");
+                traffic.append("Consulta realizada: ").append(queryTimestamp).append("\nAeronaves recibidas: ").append(count).append("\nCon datos utilizables: ").append(candidates.size()).append("\nFuente: adsb.lol\n\n");
                 for (int i=0; i<Math.min(candidates.size(), 12); i++) {
                     Candidate c = candidates.get(i);
                     traffic.append(c.callsign).append(" · separación mínima ").append(String.format(Locale.US, "%.2f°", c.bestSep)).append("\n");
