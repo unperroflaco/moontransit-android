@@ -10,7 +10,11 @@ android {
         applicationId 'org.unperroflaco.moontransit'
         minSdk 23
         targetSdk 35
-        versionCode 9
-        versionName '0.7.0'
+        versionCode 10
+        versionName '0.9.0'
     }
+}
+
+dependencies {
+    implementation 'androidx.work:work-runtime:2.10.1'
 }
