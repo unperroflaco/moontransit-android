@@ -207,16 +207,16 @@ public class MainActivity extends Activity {
         menuPanel.addView(text("ACCIONES", 17, true, Color.WHITE));
         Button gpsButton = button("ACTUALIZAR UBICACIÓN");
         menuPanel.addView(gpsButton);
-        gpsButton.setOnClickListener(v -> requestLocation());
+        gpsButton.setOnClickListener(v -> { menuPanel.setVisibility(View.GONE); menuButton.setText("☰"); requestLocation(); });
         Button aircraftButton = button("BUSCAR TRÁNSITOS");
         menuPanel.addView(aircraftButton);
-        aircraftButton.setOnClickListener(v -> loadAircraft());
+        aircraftButton.setOnClickListener(v -> { menuPanel.setVisibility(View.GONE); menuButton.setText("☰"); loadAircraft(); });
         monitorButton = button("ACTIVAR VIGILANCIA AUTOMÁTICA");
         menuPanel.addView(monitorButton);
-        monitorButton.setOnClickListener(v -> toggleMonitoring());
+        monitorButton.setOnClickListener(v -> { menuPanel.setVisibility(View.GONE); menuButton.setText("☰"); toggleMonitoring(); });
         Button closeButton = button("CERRAR APLICACIÓN");
         menuPanel.addView(closeButton);
-        closeButton.setOnClickListener(v -> closeApplication());
+        closeButton.setOnClickListener(v -> { menuPanel.setVisibility(View.GONE); menuButton.setText("☰"); closeApplication(); });
 
         addGap(menuPanel, 14);
         menuPanel.addView(text("INFORMACIÓN", 17, true, Color.WHITE));
