@@ -41,9 +41,11 @@ public class AircraftMonitorWorker extends Worker {
             return Result.retry();
         }
 
+        int radiusKm = prefs.getInt("searchRadiusKm", 50);
+        int radiusNm = (int)Math.ceil(radiusKm / 1.852);
         HttpURLConnection connection = null;
         try {
-            String endpoint = String.format(Locale.US, "https://api.adsb.lol/v2/point/%s/%s/250", lat, lon);
+            String endpoint = String.format(Locale.US, "https://api.adsb.lol/v2/point/%s/%s/%d", lat, lon, radiusNm);
             connection = (HttpURLConnection) new URL(endpoint).openConnection();
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(15000);
@@ -64,13 +66,16 @@ public class AircraftMonitorWorker extends Worker {
             int positioned = 0;
             for (int i = 0; aircraft != null && i < aircraft.length(); i++) {
                 JSONObject a = aircraft.optJSONObject(i);
-                if (a == null) continue;
-                if (a.has("lat") && a.has("lon") && a.has("gs") && a.has("track")) positioned++;
+                if (a == null || !a.has("lat") || !a.has("lon") || !a.has("gs") || !a.has("track")) continue;
+                double aircraftLat = a.optDouble("lat", Double.NaN);
+                double aircraftLon = a.optDouble("lon", Double.NaN);
+                if (Double.isNaN(aircraftLat) || Double.isNaN(aircraftLon)) continue;
+                if (distanceKm(Double.parseDouble(lat), Double.parseDouble(lon), aircraftLat, aircraftLon) <= radiusKm) positioned++;
             }
             String stamp = new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.getDefault()).format(new Date());
             String message = positioned == 0
-                ? "Consulta " + stamp + ": no se han recibido aviones con datos de posición y velocidad."
-                : "Consulta " + stamp + ": " + positioned + " aviones con posición y velocidad (recibidos: " + received + ").";
+                ? "Consulta " + stamp + ": no hay aviones utilizables dentro de " + radiusKm + " km (recibidos: " + received + ")."
+                : "Consulta " + stamp + ": " + positioned + " aviones dentro de " + radiusKm + " km (recibidos: " + received + ").";
             showNotification(context, positioned == 0 ? "MoonTransit: sin aviones" : "MoonTransit: aviones detectados", message);
             return Result.success();
         } catch (Exception e) {
@@ -80,6 +85,15 @@ public class AircraftMonitorWorker extends Worker {
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    private double distanceKm(double lat1, double lon1, double lat2, double lon2) {
+        double earthKm = 6371.0;
+        double p1 = Math.toRadians(lat1), p2 = Math.toRadians(lat2);
+        double dp = p2 - p1, dl = Math.toRadians(lon2 - lon1);
+        double a = Math.sin(dp / 2.0) * Math.sin(dp / 2.0)
+                + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2.0) * Math.sin(dl / 2.0);
+        return 2.0 * earthKm * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0.0, 1.0 - a)));
     }
 
     private void showNotification(Context context, String title, String message) {
