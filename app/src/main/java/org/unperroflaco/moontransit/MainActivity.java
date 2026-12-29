@@ -2,6 +2,7 @@ package org.unperroflaco.moontransit;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -21,6 +22,7 @@ import android.hardware.SensorManager;
 import android.widget.Switch;
 import android.os.Looper;
 import android.view.View;
+import android.view.MotionEvent;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -49,6 +51,7 @@ public class MainActivity extends Activity {
     private static final int LOCATION_PERMISSION = 41;
     private static final double EARTH_KM = 6371.0;
     private static final double MOON_LIMIT_DEG = 0.30;
+    private static final double RADAR_NEAR_LIMIT_KM = 100.0;
     private static final int PREDICTION_SECONDS = 180;
     private static final String CHANNEL_ID = "moontransit_alerts";
     private static final int NOTIFICATION_PERMISSION = 42;
@@ -154,7 +157,7 @@ public class MainActivity extends Activity {
         aircraftText = text("Todavía no se ha realizado ninguna consulta.", 14, false, Color.LTGRAY);
         root.addView(aircraftText);
         addGap(root, 22);
-        root.addView(text("VERSIÓN 0.7.0 · BRÚJULA Y RADAR ORIENTABLE\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
+        root.addView(text("VERSIÓN 0.8.0 · DATOS DE AVIONES Y CANDIDATOS\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
         setContentView(scroll);
     }
 
@@ -351,8 +354,11 @@ public class MainActivity extends Activity {
                     if (!finite(planeLat) || !finite(planeLon) || !finite(altitudeFt) || !finite(speedKt) || !finite(track)) continue;
                     double planeAltM = altitudeFt * 0.3048;
                     double[] planeDirection = apparentDirection(obsLat, obsLon, obsAlt, planeLat, planeLon, planeAltM);
-                    radarTargets.add(new RadarTarget(planeDirection[0], planeDirection[1]));
-                    double currentSep = angularSeparation(moonNow, apparentDirection(obsLat, obsLon, obsAlt, planeLat, planeLon, planeAltM));
+                    double horizontalDistanceKm = haversineKm(obsLat, obsLon, planeLat, planeLon);
+                    double altitudeDifferenceKm = (planeAltM - obsAlt) / 1000.0;
+                    double surfaceChordKm = 2.0 * EARTH_KM * Math.sin(horizontalDistanceKm / (2.0 * EARTH_KM));
+                    double directDistanceKm = Math.sqrt(surfaceChordKm * surfaceChordKm + altitudeDifferenceKm * altitudeDifferenceKm);
+                    double currentSep = angularSeparation(moonNow, planeDirection);
                     double bestSep = currentSep; int bestSeconds = 0;
                     double currentSunSep = solarWindow ? angularSeparation(sunNow, apparentDirection(obsLat, obsLon, obsAlt, planeLat, planeLon, planeAltM)) : Double.POSITIVE_INFINITY;
                     double bestSunSep = currentSunSep; int bestSunSeconds = 0;
@@ -371,6 +377,10 @@ public class MainActivity extends Activity {
                     }
                     String callsign = a.optString("flight", "").trim();
                     if (callsign.length()==0) callsign = a.optString("hex", "Aeronave");
+                    boolean transitCandidate = bestSep <= MOON_LIMIT_DEG || bestSunSep <= MOON_LIMIT_DEG;
+                    radarTargets.add(new RadarTarget(callsign, planeDirection[0], planeDirection[1],
+                            horizontalDistanceKm, directDistanceKm, altitudeFt, speedKt, track,
+                            Math.min(bestSep, bestSunSep), transitCandidate));
                     candidates.add(new Candidate("LUNA · " + callsign, altitudeFt, speedKt, track, currentSep, bestSep, bestSeconds));
                     if (bestSunSep < Double.POSITIVE_INFINITY) candidates.add(new Candidate("SOL · " + callsign, altitudeFt, speedKt, track, currentSunSep, bestSunSep, bestSunSeconds));
                 }
@@ -413,8 +423,14 @@ public class MainActivity extends Activity {
     }
 
     private static class RadarTarget {
-        final double azimuth, altitude;
-        RadarTarget(double az, double alt) { azimuth = az; altitude = alt; }
+        final String callsign;
+        final double azimuth, altitude, horizontalKm, directKm, altitudeFt, speedKt, track, bestSeparation;
+        final boolean candidate;
+        RadarTarget(String name, double az, double alt, double horizontal, double direct,
+                    double feet, double speed, double heading, double separation, boolean isCandidate) {
+            callsign=name; azimuth=az; altitude=alt; horizontalKm=horizontal; directKm=direct;
+            altitudeFt=feet; speedKt=speed; track=heading; bestSeparation=separation; candidate=isCandidate;
+        }
     }
 
     private class RadarView extends View {
@@ -424,7 +440,7 @@ public class MainActivity extends Activity {
         private boolean compassMode = false;
         private float heading = 0f;
         private final int grid = Color.rgb(42, 69, 91);
-        RadarView(Context context) { super(context); }
+        RadarView(Context context) { super(context); setClickable(true); }
         void setCelestial(double[] m, double[] s) { moon = m; sun = s; invalidate(); }
         void setCompass(boolean enabled, float azimuth) { compassMode = enabled; heading = azimuth; invalidate(); }
         void setHeading(float azimuth) { heading = azimuth; invalidate(); }
@@ -484,11 +500,48 @@ public class MainActivity extends Activity {
                 double angle = Math.toRadians(target.azimuth);
                 float rr = radius * (float)(90.0-target.altitude)/90.0f;
                 float x = cx+(float)Math.sin(angle)*rr, y = cy-(float)Math.cos(angle)*rr;
-                paint.setStyle(Paint.Style.FILL); paint.setColor(Color.rgb(120,190,255)); canvas.drawCircle(x,y,dp(4),paint);
+                int targetColor;
+                if (target.candidate) targetColor = Color.rgb(45, 220, 115);
+                else if (target.horizontalKm > RADAR_NEAR_LIMIT_KM) targetColor = Color.rgb(245, 75, 75);
+                else targetColor = Color.rgb(255, 205, 55);
+                paint.setStyle(Paint.Style.FILL); paint.setColor(targetColor); canvas.drawCircle(x,y,dp(5),paint);
                 visible++;
             }
             canvas.restoreToCount(canvasSave);
             label(canvas, visible + " aviones sobre el horizonte", dp(10), h-dp(8), Color.rgb(145,174,194), dp(10), Paint.Align.LEFT);
+            label(canvas, "VERDE candidato · AMARILLO <100 km · ROJO >100 km", dp(10), h-dp(23), Color.rgb(145,174,194), dp(9), Paint.Align.LEFT);
+        }
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            if (event.getAction() == MotionEvent.ACTION_UP) {
+                float w=getWidth(), h=getHeight(), cx=w/2f, cy=h/2f+dp(3);
+                float radius=Math.min(w*0.40f,h*0.38f);
+                RadarTarget nearest=null; double nearestPx=Double.MAX_VALUE;
+                for (RadarTarget target : targets) {
+                    if (target.altitude < 0 || target.altitude > 90) continue;
+                    double angle=Math.toRadians(target.azimuth - (compassMode ? heading : 0f));
+                    float rr=radius*(float)(90.0-target.altitude)/90.0f;
+                    float x=cx+(float)Math.sin(angle)*rr, y=cy-(float)Math.cos(angle)*rr;
+                    double d=Math.hypot(event.getX()-x,event.getY()-y);
+                    if (d < dp(24) && d < nearestPx) { nearest=target; nearestPx=d; }
+                }
+                if (nearest != null) {
+                    String category = nearest.candidate ? "CANDIDATO A TRÁNSITO" :
+                            (nearest.horizontalKm > RADAR_NEAR_LIMIT_KM ? "TRÁFICO LEJANO" : "TRÁFICO CERCANO");
+                    String message = category + "\n\n" +
+                            "Distancia horizontal: " + String.format(Locale.getDefault(),"%.1f km",nearest.horizontalKm) + "\n" +
+                            "Distancia directa: " + String.format(Locale.getDefault(),"%.1f km",nearest.directKm) + "\n" +
+                            "Altitud: " + String.format(Locale.getDefault(),"%.0f ft",nearest.altitudeFt) + "\n" +
+                            "Altura sobre tu horizonte: " + String.format(Locale.getDefault(),"%.1f°",nearest.altitude) + "\n" +
+                            "Azimut: " + String.format(Locale.getDefault(),"%.1f°",nearest.azimuth) + "\n" +
+                            "Velocidad: " + String.format(Locale.getDefault(),"%.0f kt",nearest.speedKt) + "\n" +
+                            "Rumbo: " + String.format(Locale.getDefault(),"%.0f°",nearest.track) + "\n" +
+                            "Mejor aproximación prevista a Sol/Luna: " + String.format(Locale.getDefault(),"%.3f°",nearest.bestSeparation);
+                    new AlertDialog.Builder(getContext()).setTitle(nearest.callsign).setMessage(message).setPositiveButton("Cerrar",null).show();
+                    performClick();
+                }
+                return true;
+            }
+            return true;
         }
     }
 
@@ -563,6 +616,13 @@ public class MainActivity extends Activity {
         double az=norm(Math.toDegrees(Math.atan2(east,north)));
         double alt=Math.toDegrees(Math.atan2(up,Math.sqrt(east*east+north*north)));
         return new double[]{az,alt};
+    }
+
+    private double haversineKm(double lat1, double lon1, double lat2, double lon2) {
+        double p1=Math.toRadians(lat1), p2=Math.toRadians(lat2);
+        double dp=p2-p1, dl=Math.toRadians(lon2-lon1);
+        double a=Math.sin(dp/2.0)*Math.sin(dp/2.0)+Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2.0)*Math.sin(dl/2.0);
+        return 2.0*EARTH_KM*Math.atan2(Math.sqrt(a),Math.sqrt(Math.max(0.0,1.0-a)));
     }
 
     private double angularSeparation(double[] moon, double[] plane) {
