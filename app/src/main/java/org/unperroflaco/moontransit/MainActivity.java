@@ -13,6 +13,11 @@ import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
+import android.widget.Switch;
 import android.os.Looper;
 import android.view.View;
 import android.widget.Button;
@@ -52,6 +57,11 @@ public class MainActivity extends Activity {
     private TextView statusText, aircraftText, predictionText;
     private RadarView radarView;
     private Button monitorButton;
+    private Switch compassSwitch;
+    private SensorManager sensorManager;
+    private Sensor rotationSensor;
+    private boolean compassEnabled = false;
+    private float compassHeading = 0f;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean monitoring = false;
     private String lastAlertKey = "";
@@ -65,6 +75,8 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+        sensorManager = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        rotationSensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
         buildScreen();
         createNotificationChannel();
         requestLocation();
@@ -86,6 +98,22 @@ public class MainActivity extends Activity {
         addGap(root, 18);
         root.addView(text("RADAR CELESTE Y DE AVIONES", 18, true, Color.WHITE));
         root.addView(text("Tu posición está en el centro. Los anillos representan alturas sobre el horizonte.", 12, false, Color.LTGRAY));
+        compassSwitch = new Switch(this);
+        compassSwitch.setText("BRÚJULA: orientar radar con el móvil");
+        compassSwitch.setTextColor(Color.WHITE);
+        compassSwitch.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        compassSwitch.setPadding(0, dp(8), 0, dp(8));
+        if (rotationSensor == null) {
+            compassSwitch.setEnabled(false);
+            compassSwitch.setText("BRÚJULA no disponible en este dispositivo");
+        }
+        root.addView(compassSwitch);
+        compassSwitch.setOnCheckedChangeListener((buttonView, checked) -> {
+            compassEnabled = checked;
+            if (radarView != null) radarView.setCompass(checked, compassHeading);
+            if (checked && rotationSensor != null) startCompass();
+            else stopCompass();
+        });
         radarView = new RadarView(this);
         root.addView(radarView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(330)));
         addGap(root, 18);
@@ -392,9 +420,13 @@ public class MainActivity extends Activity {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final ArrayList<RadarTarget> targets = new ArrayList<RadarTarget>();
         private double[] moon, sun;
+        private boolean compassMode = false;
+        private float heading = 0f;
         private final int grid = Color.rgb(42, 69, 91);
         RadarView(Context context) { super(context); }
         void setCelestial(double[] m, double[] s) { moon = m; sun = s; invalidate(); }
+        void setCompass(boolean enabled, float azimuth) { compassMode = enabled; heading = azimuth; invalidate(); }
+        void setHeading(float azimuth) { heading = azimuth; invalidate(); }
         void setAircraft(ArrayList<RadarTarget> list) {
             targets.clear();
             if (list != null) targets.addAll(list);
@@ -420,6 +452,8 @@ public class MainActivity extends Activity {
             super.onDraw(canvas);
             float w = getWidth(), h = getHeight();
             canvas.drawColor(Color.rgb(5, 14, 28));
+            int canvasSave = canvas.save();
+            if (compassMode) canvas.rotate(-heading, w / 2f, h / 2f + dp(3));
             float cx = w / 2f, cy = h / 2f + dp(3);
             float radius = Math.min(w * 0.40f, h * 0.38f);
             paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(1)); paint.setColor(grid);
@@ -452,8 +486,37 @@ public class MainActivity extends Activity {
                 paint.setStyle(Paint.Style.FILL); paint.setColor(Color.rgb(120,190,255)); canvas.drawCircle(x,y,dp(4),paint);
                 visible++;
             }
+            canvas.restoreToCount(canvasSave);
             label(canvas, visible + " aviones sobre el horizonte", dp(10), h-dp(8), Color.rgb(145,174,194), dp(10), Paint.Align.LEFT);
         }
+    }
+
+    private final SensorEventListener compassListener = new SensorEventListener() {
+        private final float[] rotationMatrix = new float[9];
+        private final float[] orientation = new float[3];
+        @Override public void onSensorChanged(SensorEvent event) {
+            if (!compassEnabled || event.sensor.getType() != Sensor.TYPE_ROTATION_VECTOR) return;
+            SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values);
+            SensorManager.getOrientation(rotationMatrix, orientation);
+            float newHeading = (float)Math.toDegrees(orientation[0]);
+            if (newHeading < 0) newHeading += 360f;
+            float delta = ((newHeading - compassHeading + 540f) % 360f) - 180f;
+            compassHeading = (compassHeading + delta * 0.22f + 360f) % 360f;
+            if (radarView != null) radarView.setHeading(compassHeading);
+        }
+        @Override public void onAccuracyChanged(Sensor sensor, int accuracy) { }
+    };
+
+    private void startCompass() {
+        if (sensorManager != null && rotationSensor != null)
+            sensorManager.registerListener(compassListener, rotationSensor, SensorManager.SENSOR_DELAY_GAME);
+    }
+    private void stopCompass() {
+        if (sensorManager != null) sensorManager.unregisterListener(compassListener);
+    }
+    @Override protected void onResume() {
+        super.onResume();
+        if (compassEnabled) startCompass();
     }
 
     private static class Candidate {
@@ -504,6 +567,6 @@ public class MainActivity extends Activity {
         return Math.toDegrees(Math.acos(dot));
     }
 
-    @Override protected void onPause() { super.onPause(); if (monitoring) { monitoring=false; handler.removeCallbacks(monitorRunnable); if (monitorButton != null) monitorButton.setText("ACTIVAR VIGILANCIA AUTOMÁTICA"); } }
+    @Override protected void onPause() { stopCompass(); super.onPause(); if (monitoring) { monitoring=false; handler.removeCallbacks(monitorRunnable); if (monitorButton != null) monitorButton.setText("ACTIVAR VIGILANCIA AUTOMÁTICA"); } }
     @Override protected void onDestroy() { handler.removeCallbacksAndMessages(null); super.onDestroy(); executor.shutdownNow(); }
 }
