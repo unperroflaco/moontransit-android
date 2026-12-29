@@ -581,7 +581,7 @@ public class MainActivity extends Activity {
             c.drawPath(plane, paint);
             // Contorno oscuro fino para que el símbolo siga siendo legible sobre la retícula.
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1.1f));
+            paint.setStrokeWidth(dp(1));
             paint.setStrokeJoin(Paint.Join.ROUND);
             paint.setStrokeCap(Paint.Cap.ROUND);
             paint.setColor(Color.rgb(5, 14, 28));
