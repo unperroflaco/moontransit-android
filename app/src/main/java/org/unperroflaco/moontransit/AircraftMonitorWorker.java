@@ -50,7 +50,7 @@ public class AircraftMonitorWorker extends Worker {
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(15000);
             connection.setReadTimeout(15000);
-            connection.setRequestProperty("User-Agent", "MoonTransit-Android/0.9.0");
+            connection.setRequestProperty("User-Agent", "MoonTransit-Android/0.10.1");
             int code = connection.getResponseCode();
             if (code != 200) throw new Exception("HTTP " + code);
             InputStream in = connection.getInputStream();
