@@ -43,7 +43,7 @@ public class AircraftMonitorWorker extends Worker {
 
         HttpURLConnection connection = null;
         try {
-            String endpoint = String.format(Locale.US, "https://api.adsb.lol/v2/lat/%s/lon/%s/dist/250", lat, lon);
+            String endpoint = String.format(Locale.US, "https://api.adsb.lol/v2/point/%s/%s/250", lat, lon);
             connection = (HttpURLConnection) new URL(endpoint).openConnection();
             connection.setRequestMethod("GET");
             connection.setConnectTimeout(15000);
@@ -58,7 +58,8 @@ public class AircraftMonitorWorker extends Worker {
             while ((n = in.read(buffer)) != -1) out.write(buffer, 0, n);
             in.close();
             JSONObject json = new JSONObject(new String(out.toByteArray(), "UTF-8"));
-            JSONArray aircraft = json.optJSONArray("aircraft");
+            JSONArray aircraft = json.optJSONArray("ac");
+            if (aircraft == null) aircraft = json.optJSONArray("aircraft");
             int received = aircraft == null ? 0 : aircraft.length();
             int positioned = 0;
             for (int i = 0; aircraft != null && i < aircraft.length(); i++) {
