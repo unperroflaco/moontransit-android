@@ -192,7 +192,7 @@ public class MainActivity extends Activity {
         aircraftText = text("Todavía no se ha realizado ninguna consulta.", 14, false, Color.LTGRAY);
         root.addView(aircraftText);
         addGap(root, 22);
-        root.addView(text("VERSIÓN 0.10.2 · VIGILANCIA AUTOMÁTICA\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
+        root.addView(text("VERSIÓN 0.10.3 · VIGILANCIA AUTOMÁTICA\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
         setContentView(scroll);
     }
 
@@ -397,7 +397,7 @@ public class MainActivity extends Activity {
                 String endpoint = String.format(Locale.US, "https://api.adsb.lol/v2/point/%.4f/%.4f/%d", obsLat, obsLon, radiusNm);
                 connection = (HttpURLConnection)new URL(endpoint).openConnection();
                 connection.setRequestMethod("GET"); connection.setConnectTimeout(12000); connection.setReadTimeout(12000);
-                connection.setRequestProperty("User-Agent", "MoonTransit-Android/0.10.2");
+                connection.setRequestProperty("User-Agent", "MoonTransit-Android/0.10.3");
                 int code = connection.getResponseCode();
                 if (code != 200) throw new Exception("HTTP " + code);
                 java.io.InputStream in = connection.getInputStream();
@@ -550,6 +550,45 @@ public class MainActivity extends Activity {
             paint.setStyle(Paint.Style.FILL); paint.setColor(color); c.drawCircle(x, y, size, paint);
             label(c, symbol, x + dp(8), y - dp(7), color, dp(11), Paint.Align.LEFT);
         }
+        private void drawAircraft(Canvas c, float x, float y, float track, int color) {
+            // Silueta compacta vista desde arriba: nariz hacia el norte cuando track = 0°.
+            // Dimensiones aproximadas: 18 dp de largo por 14 dp de envergadura.
+            float u = dp(1);
+            android.graphics.Path plane = new android.graphics.Path();
+            plane.moveTo(0, -9 * u);
+            plane.lineTo(1.5f * u, -5 * u);
+            plane.lineTo(7 * u, -1.5f * u);
+            plane.lineTo(6.2f * u, 1.2f * u);
+            plane.lineTo(1.7f * u, 0.1f * u);
+            plane.lineTo(1.7f * u, 6 * u);
+            plane.lineTo(4 * u, 7.5f * u);
+            plane.lineTo(4 * u, 9 * u);
+            plane.lineTo(0, 8 * u);
+            plane.lineTo(-4 * u, 9 * u);
+            plane.lineTo(-4 * u, 7.5f * u);
+            plane.lineTo(-1.7f * u, 6 * u);
+            plane.lineTo(-1.7f * u, 0.1f * u);
+            plane.lineTo(-6.2f * u, 1.2f * u);
+            plane.lineTo(-7 * u, -1.5f * u);
+            plane.lineTo(-1.5f * u, -5 * u);
+            plane.close();
+
+            int save = c.save();
+            c.translate(x, y);
+            c.rotate(track);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(color);
+            c.drawPath(plane, paint);
+            // Contorno oscuro fino para que el símbolo siga siendo legible sobre la retícula.
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(1.1f));
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setColor(Color.rgb(5, 14, 28));
+            c.drawPath(plane, paint);
+            paint.setStyle(Paint.Style.FILL);
+            c.restoreToCount(save);
+        }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             float w = getWidth(), h = getHeight();
@@ -589,7 +628,7 @@ public class MainActivity extends Activity {
                 if (target.candidate) targetColor = Color.rgb(45, 220, 115);
                 else if (target.horizontalKm > RADAR_NEAR_LIMIT_KM) targetColor = Color.rgb(245, 75, 75);
                 else targetColor = Color.rgb(255, 205, 55);
-                paint.setStyle(Paint.Style.FILL); paint.setColor(targetColor); canvas.drawCircle(x,y,dp(5),paint);
+                drawAircraft(canvas, x, y, (float)target.track, targetColor);
                 visible++;
             }
             canvas.restoreToCount(canvasSave);
