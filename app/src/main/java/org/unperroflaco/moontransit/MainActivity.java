@@ -10,6 +10,7 @@ import android.os.Handler;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.location.Location;
+import android.hardware.GeomagneticField;
 import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Bundle;
@@ -153,7 +154,7 @@ public class MainActivity extends Activity {
         aircraftText = text("Todavía no se ha realizado ninguna consulta.", 14, false, Color.LTGRAY);
         root.addView(aircraftText);
         addGap(root, 22);
-        root.addView(text("VERSIÓN 0.6.2 · RADAR LUNA + SOL\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
+        root.addView(text("VERSIÓN 0.7.0 · BRÚJULA Y RADAR ORIENTABLE\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
         setContentView(scroll);
     }
 
@@ -499,7 +500,12 @@ public class MainActivity extends Activity {
             SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values);
             SensorManager.getOrientation(rotationMatrix, orientation);
             float newHeading = (float)Math.toDegrees(orientation[0]);
-            if (newHeading < 0) newHeading += 360f;
+            if (hasLocation) {
+                GeomagneticField field = new GeomagneticField((float)latitude, (float)longitude,
+                        (float)observerAltitudeM, System.currentTimeMillis());
+                newHeading += field.getDeclination();
+            }
+            newHeading = (newHeading % 360f + 360f) % 360f;
             float delta = ((newHeading - compassHeading + 540f) % 360f) - 180f;
             compassHeading = (compassHeading + delta * 0.22f + 360f) % 360f;
             if (radarView != null) radarView.setHeading(compassHeading);
