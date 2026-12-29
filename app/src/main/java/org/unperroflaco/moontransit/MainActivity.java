@@ -83,6 +83,8 @@ public class MainActivity extends Activity {
     // Ventana solar: límite inferior fijo de -1° y límite superior configurable de +12° a +20°.
     private int solarMaxAltitude = 12;
     private TextView solarRangeText;
+    private TextView distanceRangeText;
+    private int searchRadiusKm = 50;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -144,6 +146,26 @@ public class MainActivity extends Activity {
                 solarMaxAltitude = 12 + progress;
                 solarRangeText.setText("De −1° a +" + solarMaxAltitude + "°");
                 if (hasLocation) updateMoon();
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) { }
+            @Override public void onStopTrackingTouch(SeekBar bar) { }
+        });
+
+        addGap(root, 16);
+        root.addView(text("DISTANCIA DE BÚSQUEDA", 15, true, Color.WHITE));
+        searchRadiusKm = getSharedPreferences(PREFS, MODE_PRIVATE).getInt("searchRadiusKm", 50);
+        distanceRangeText = text("Radio: " + searchRadiusKm + " km", 14, true, Color.rgb(135, 205, 255));
+        root.addView(distanceRangeText);
+        SeekBar distanceRange = new SeekBar(this);
+        distanceRange.setMax(95);
+        distanceRange.setProgress(searchRadiusKm - 5);
+        root.addView(distanceRange);
+        root.addView(text("Desliza para ajustar el radio entre 5 y 100 kilómetros.", 12, false, Color.LTGRAY));
+        distanceRange.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                searchRadiusKm = 5 + progress;
+                distanceRangeText.setText("Radio: " + searchRadiusKm + " km");
+                if (fromUser) getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("searchRadiusKm", searchRadiusKm).apply();
             }
             @Override public void onStartTrackingTouch(SeekBar bar) { }
             @Override public void onStopTrackingTouch(SeekBar bar) { }
@@ -348,10 +370,12 @@ public class MainActivity extends Activity {
         aircraftText.setText("Esperando datos ADS-B…");
         final double obsLat = latitude, obsLon = longitude, obsAlt = observerAltitudeM;
         final int solarLimit = solarMaxAltitude;
+        final int radiusKm = searchRadiusKm;
+        final int radiusNm = (int)Math.ceil(radiusKm / 1.852);
         executor.execute(() -> {
             HttpURLConnection connection = null;
             try {
-                String endpoint = String.format(Locale.US, "https://api.adsb.lol/v2/point/%.4f/%.4f/250", obsLat, obsLon);
+                String endpoint = String.format(Locale.US, "https://api.adsb.lol/v2/point/%.4f/%.4f/%d", obsLat, obsLon, radiusNm);
                 connection = (HttpURLConnection)new URL(endpoint).openConnection();
                 connection.setRequestMethod("GET"); connection.setConnectTimeout(12000); connection.setReadTimeout(12000);
                 connection.setRequestProperty("User-Agent", "MoonTransit-Android/0.2");
@@ -384,10 +408,11 @@ public class MainActivity extends Activity {
                     double altitudeFt = altitudeFeet(a.opt("alt_baro"));
                     double speedKt = a.optDouble("gs", Double.NaN), track = a.optDouble("track", Double.NaN);
                     if (!finite(planeLat) || !finite(planeLon) || !finite(altitudeFt) || !finite(speedKt) || !finite(track)) continue;
+                    double horizontalDistanceKm = haversineKm(obsLat, obsLon, planeLat, planeLon);
+                    if (horizontalDistanceKm > radiusKm) continue;
                     validAircraftCount++;
                     double planeAltM = altitudeFt * 0.3048;
                     double[] planeDirection = apparentDirection(obsLat, obsLon, obsAlt, planeLat, planeLon, planeAltM);
-                    double horizontalDistanceKm = haversineKm(obsLat, obsLon, planeLat, planeLon);
                     double altitudeDifferenceKm = (planeAltM - obsAlt) / 1000.0;
                     double surfaceChordKm = 2.0 * EARTH_KM * Math.sin(horizontalDistanceKm / (2.0 * EARTH_KM));
                     double directDistanceKm = Math.sqrt(surfaceChordKm * surfaceChordKm + altitudeDifferenceKm * altitudeDifferenceKm);
@@ -422,7 +447,8 @@ public class MainActivity extends Activity {
                 });
                 StringBuilder predictions = new StringBuilder();
                 predictions.append("Consulta realizada: ").append(queryTimestamp).append("\n");
-                predictions.append("Aviones con posición y velocidad válidas: ").append(validAircraftCount).append("\n");
+                predictions.append("Radio de búsqueda: ").append(radiusKm).append(" km\n");
+                predictions.append("Aviones con posición y velocidad válidas dentro del radio: ").append(validAircraftCount).append("\n");
                 predictions.append("Ventana: próximos 3 minutos · umbral: ").append(String.format(Locale.US, "%.2f°", MOON_LIMIT_DEG)).append("\n\n");
                 int shown = 0;
                 for (Candidate c : candidates) {
@@ -440,7 +466,7 @@ public class MainActivity extends Activity {
                 StringBuilder traffic = new StringBuilder();
                 traffic.append("Consulta realizada: ").append(queryTimestamp).append("\nServidor ADS-B: ").append(apiMessage).append("\nTotal indicado por servidor: ").append(apiTotal).append("\nAeronaves recibidas: ").append(count).append("\nCon datos utilizables: ").append(validAircraftCount).append("\n");
                 if (apiDataTime > 0) traffic.append("Datos del servidor (UTC): ").append(new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US).format(new Date(apiDataTime))).append("\n");
-                traffic.append("Fuente: adsb.lol · radio: 250 millas náuticas\n\n");
+                traffic.append("Radio configurado: ").append(radiusKm).append(" km · fuente: adsb.lol\n\n");
                 for (int i=0; i<Math.min(candidates.size(), 12); i++) {
                     Candidate c = candidates.get(i);
                     traffic.append(c.callsign).append(" · separación mínima ").append(String.format(Locale.US, "%.2f°", c.bestSep)).append("\n");
