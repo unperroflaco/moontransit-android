@@ -131,7 +131,7 @@ public class MainActivity extends Activity {
             else stopCompass();
         });
         radarView = new RadarView(this);
-        root.addView(radarView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(330)));
+        root.addView(radarView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(360)));
         addGap(root, 18);
         root.addView(text("VENTANA DE BÚSQUEDA SOLAR", 15, true, Color.WHITE));
         solarRangeText = text("De −1° a +12°", 14, true, Color.rgb(255, 205, 110));
@@ -180,6 +180,9 @@ public class MainActivity extends Activity {
         monitorButton = button("ACTIVAR VIGILANCIA AUTOMÁTICA");
         root.addView(monitorButton);
         monitorButton.setOnClickListener(v -> toggleMonitoring());
+        Button closeButton = button("CERRAR APLICACIÓN");
+        root.addView(closeButton);
+        closeButton.setOnClickListener(v -> closeApplication());
         addGap(root, 18);
         root.addView(text("POSIBLES TRÁNSITOS", 18, true, Color.WHITE));
         predictionText = text("Pulsa «Buscar tránsitos» para analizar los aviones recibidos.", 14, false, Color.LTGRAY);
@@ -189,7 +192,7 @@ public class MainActivity extends Activity {
         aircraftText = text("Todavía no se ha realizado ninguna consulta.", 14, false, Color.LTGRAY);
         root.addView(aircraftText);
         addGap(root, 22);
-        root.addView(text("VERSIÓN 0.10.1 · VIGILANCIA AUTOMÁTICA\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
+        root.addView(text("VERSIÓN 0.10.2 · VIGILANCIA AUTOMÁTICA\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol. Ventana solar inicial: -1° a +12°, ampliable hasta +20°. Para fotografiar el Sol es imprescindible un filtro solar fotográfico adecuado delante del objetivo. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
         setContentView(scroll);
     }
 
@@ -338,14 +341,30 @@ public class MainActivity extends Activity {
                 getSharedPreferences(PREFS, MODE_PRIVATE).edit().putInt("solarLimit", solarMaxAltitude).putBoolean("monitoring", true).apply();
                 Constraints constraints = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
                 PeriodicWorkRequest request = new PeriodicWorkRequest.Builder(AircraftMonitorWorker.class, selected, TimeUnit.MINUTES)
-                    .setConstraints(constraints).build();
+                    .setConstraints(constraints).addTag(MONITOR_WORK).build();
                 WorkManager.getInstance(this).enqueueUniquePeriodicWork(MONITOR_WORK, ExistingPeriodicWorkPolicy.REPLACE, request);
-                WorkManager.getInstance(this).enqueue(new OneTimeWorkRequest.Builder(AircraftMonitorWorker.class).setConstraints(constraints).build());
+                WorkManager.getInstance(this).enqueue(new OneTimeWorkRequest.Builder(AircraftMonitorWorker.class)
+                    .setConstraints(constraints).addTag(MONITOR_WORK).build());
                 monitoring = true;
                 monitorButton.setText("DETENER VIGILANCIA AUTOMÁTICA");
                 predictionText.setText("Vigilancia activa cada " + intervals[which] + ". Android realizará las consultas aunque la pantalla esté apagada. El intervalo real puede retrasarse por el ahorro de batería.");
                 loadAircraft();
             }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private void closeApplication() {
+        new AlertDialog.Builder(this)
+            .setTitle("Cerrar MoonTransit")
+            .setMessage("Se detendrá también la vigilancia automática y no se realizarán más consultas en segundo plano.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Cerrar", (dialog, which) -> {
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("monitoring", false).apply();
+                WorkManager.getInstance(this).cancelUniqueWork(MONITOR_WORK);
+                WorkManager.getInstance(this).cancelAllWorkByTag(MONITOR_WORK);
+                monitoring = false;
+                finishAffinity();
+            })
+            .show();
     }
 
     private void createNotificationChannel() {
@@ -378,7 +397,7 @@ public class MainActivity extends Activity {
                 String endpoint = String.format(Locale.US, "https://api.adsb.lol/v2/point/%.4f/%.4f/%d", obsLat, obsLon, radiusNm);
                 connection = (HttpURLConnection)new URL(endpoint).openConnection();
                 connection.setRequestMethod("GET"); connection.setConnectTimeout(12000); connection.setReadTimeout(12000);
-                connection.setRequestProperty("User-Agent", "MoonTransit-Android/0.2");
+                connection.setRequestProperty("User-Agent", "MoonTransit-Android/0.10.2");
                 int code = connection.getResponseCode();
                 if (code != 200) throw new Exception("HTTP " + code);
                 java.io.InputStream in = connection.getInputStream();
@@ -473,10 +492,6 @@ public class MainActivity extends Activity {
                 traffic.append("Consulta realizada: ").append(queryTimestamp).append("\nServidor ADS-B: ").append(apiMessage).append("\nTotal indicado por servidor: ").append(apiTotal).append("\nAeronaves recibidas: ").append(count).append("\nCon datos utilizables: ").append(validAircraftCount).append("\n");
                 if (apiDataTime > 0) traffic.append("Datos del servidor (UTC): ").append(new SimpleDateFormat("dd/MM/yyyy HH:mm:ss", Locale.US).format(new Date(apiDataTime))).append("\n");
                 traffic.append("Radio configurado: ").append(radiusKm).append(" km · fuente: adsb.lol\n\n");
-                for (int i=0; i<Math.min(candidates.size(), 12); i++) {
-                    Candidate c = candidates.get(i);
-                    traffic.append(c.callsign).append(" · separación mínima ").append(String.format(Locale.US, "%.2f°", c.bestSep)).append("\n");
-                }
                 final String pMessage = predictions.toString(), tMessage = traffic.toString();
                 runOnUiThread(() -> {
                     predictionText.setText(pMessage);
@@ -557,7 +572,7 @@ public class MainActivity extends Activity {
             line(canvas, cx-radius*.71f, cy-radius*.71f, cx+radius*.71f, cy+radius*.71f, Color.rgb(29,49,68));
             line(canvas, cx+radius*.71f, cy-radius*.71f, cx-radius*.71f, cy+radius*.71f, Color.rgb(29,49,68));
             label(canvas, "N", cx, cy-radius-dp(8), Color.rgb(126,190,218), dp(16), Paint.Align.CENTER);
-            label(canvas, "S", cx, cy+radius+dp(18), Color.rgb(126,190,218), dp(16), Paint.Align.CENTER);
+            label(canvas, "S", cx, cy+radius+dp(4), Color.rgb(126,190,218), dp(16), Paint.Align.CENTER);
             label(canvas, "E", cx+radius+dp(9), cy+dp(5), Color.rgb(126,190,218), dp(16), Paint.Align.LEFT);
             label(canvas, "W", cx-radius-dp(9), cy+dp(5), Color.rgb(126,190,218), dp(16), Paint.Align.RIGHT);
             paint.setStyle(Paint.Style.FILL); paint.setColor(Color.rgb(31,205,166)); canvas.drawCircle(cx,cy,dp(8),paint);
@@ -578,8 +593,8 @@ public class MainActivity extends Activity {
                 visible++;
             }
             canvas.restoreToCount(canvasSave);
-            label(canvas, visible + " aviones sobre el horizonte", dp(10), h-dp(8), Color.rgb(145,174,194), dp(10), Paint.Align.LEFT);
-            label(canvas, "VERDE candidato · AMARILLO <100 km · ROJO >100 km", dp(10), h-dp(23), Color.rgb(145,174,194), dp(9), Paint.Align.LEFT);
+            label(canvas, visible + " aviones sobre el horizonte", dp(10), h-dp(22), Color.rgb(145,174,194), dp(10), Paint.Align.LEFT);
+            label(canvas, "VERDE candidato · AMARILLO <100 km · ROJO >100 km", dp(10), h-dp(7), Color.rgb(145,174,194), dp(9), Paint.Align.LEFT);
         }
         @Override public boolean onTouchEvent(MotionEvent event) {
             if (event.getAction() == MotionEvent.ACTION_UP) {
