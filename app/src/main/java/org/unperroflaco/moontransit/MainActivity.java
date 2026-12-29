@@ -46,7 +46,7 @@ public class MainActivity extends Activity {
     private static final long MONITOR_INTERVAL_MS = 30000L;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private LocationManager locationManager;
-    private TextView statusText, moonText, aircraftText, predictionText;
+    private TextView statusText, moonText, sunText, aircraftText, predictionText;
     private Button monitorButton;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean monitoring = false;
@@ -79,6 +79,9 @@ public class MainActivity extends Activity {
         addGap(root, 14);
         moonText = text("🌙  Calculando posición de la Luna…", 17, true, Color.WHITE);
         root.addView(moonText);
+        addGap(root, 10);
+        sunText = text("☀️  Calculando posición del Sol…", 17, true, Color.rgb(255, 205, 110));
+        root.addView(sunText);
         addGap(root, 18);
         Button gpsButton = button("ACTUALIZAR UBICACIÓN");
         root.addView(gpsButton);
@@ -98,7 +101,7 @@ public class MainActivity extends Activity {
         aircraftText = text("Todavía no se ha realizado ninguna consulta.", 14, false, Color.LTGRAY);
         root.addView(aircraftText);
         addGap(root, 22);
-        root.addView(text("VERSIÓN 0.3.0 · VIGILANCIA AUTOMÁTICA\n\nSe proyecta la posición de cada avión durante los próximos 3 minutos usando su rumbo y velocidad ADS-B. Se compara su posición aparente con la Luna desde tu GPS. Las predicciones son orientativas: dependen de la cobertura, latencia y precisión de los datos ADS-B y del modelo astronómico. Mantén la cámara preparada y confirma visualmente el cruce.", 12, false, Color.rgb(170, 180, 198)));
+        root.addView(text("VERSIÓN 0.4.0 · LUNA + SOL\\n\\nBusca tránsitos aparentes de aviones frente a la Luna y frente al Sol bajo (amanecer/anochecer). Los tránsitos solares solo deben fotografiarse con un filtro solar fotográfico adecuado colocado delante del objetivo. El Sol bajo sigue siendo peligroso sin filtro. Las predicciones son orientativas y dependen de la cobertura y latencia ADS-B.", 12, false, Color.rgb(170, 180, 198)));
         setContentView(scroll);
     }
 
@@ -163,8 +166,9 @@ public class MainActivity extends Activity {
     private void updateMoon() {
         if (!hasLocation) return;
         double[] p = moonPosition(new Date(), latitude, longitude);
-        moonText.setText(String.format(Locale.getDefault(), "🌙  LUNA\nAzimut: %.1f°\nAltura sobre el horizonte: %.1f°\n\n%s",
-                p[0], p[1], p[1] > 0 ? "La Luna está sobre el horizonte." : "La Luna está bajo el horizonte."));
+        double[] sun = sunPosition(new Date(), latitude, longitude);
+        moonText.setText(String.format(Locale.getDefault(), "🌙  LUNA\nAzimut: %.1f°\nAltura sobre el horizonte: %.1f°\n%s", p[0], p[1], p[1] > 0 ? "Visible sobre el horizonte." : "Bajo el horizonte."));
+        sunText.setText(String.format(Locale.getDefault(), "☀️  SOL\nAzimut: %.1f°\nAltura sobre el horizonte: %.1f°\n%s", sun[0], sun[1], sun[1] > -1.0 ? "En zona de horizonte/visible: búsqueda solar activa." : "Bajo el horizonte: sin búsqueda solar ahora."));
     }
 
     // Approximate geocentric lunar orbit converted to local azimuth and altitude.
@@ -193,6 +197,28 @@ public class MainActivity extends Activity {
         double obsZ = Math.sin(phiObs);
         xe -= obsX; ye -= obsY; ze -= obsZ;
         double ra = Math.atan2(ye, xe), dec = Math.atan2(ze, Math.sqrt(xe*xe+ye*ye));
+        double ha = Math.toRadians(norm(gmst + lon - Math.toDegrees(ra)));
+        if (ha > Math.PI) ha -= 2*Math.PI;
+        double phi = Math.toRadians(lat);
+        double alt = Math.asin(Math.sin(phi)*Math.sin(dec) + Math.cos(phi)*Math.cos(dec)*Math.cos(ha));
+        double az = Math.atan2(-Math.sin(ha)*Math.cos(dec), Math.sin(dec)*Math.cos(phi)-Math.cos(dec)*Math.sin(phi)*Math.cos(ha));
+        return new double[]{norm(Math.toDegrees(az)), Math.toDegrees(alt)};
+    }
+
+    // Approximate apparent solar coordinates using a compact NOAA-style model.
+    private double[] sunPosition(Date date, double lat, double lon) {
+        double jd = date.getTime() / 86400000.0 + 2440587.5;
+        double T = (jd - 2451545.0) / 36525.0;
+        double L0 = norm(280.46646 + T*(36000.76983 + 0.0003032*T));
+        double M = 357.52911 + T*(35999.05029 - 0.0001537*T);
+        double C = Math.sin(Math.toRadians(M))*(1.914602 - T*(0.004817 + 0.000014*T)) + Math.sin(Math.toRadians(2*M))*(0.019993 - 0.000101*T) + Math.sin(Math.toRadians(3*M))*0.000289;
+        double omega = 125.04 - 1934.136*T;
+        double lambda = L0 + C - 0.00569 - 0.00478*Math.sin(Math.toRadians(omega));
+        double epsilon0 = 23.0 + (26.0 + (21.448 - T*(46.815 + T*(0.00059 - T*0.001813)))/60.0)/60.0;
+        double epsilon = epsilon0 + 0.00256*Math.cos(Math.toRadians(omega));
+        double ra = Math.atan2(Math.cos(Math.toRadians(epsilon))*Math.sin(Math.toRadians(lambda)), Math.cos(Math.toRadians(lambda)));
+        double dec = Math.asin(Math.sin(Math.toRadians(epsilon))*Math.sin(Math.toRadians(lambda)));
+        double gmst = norm(280.46061837 + 360.98564736629*(jd-2451545.0) + 0.000387933*T*T - T*T*T/38710000.0);
         double ha = Math.toRadians(norm(gmst + lon - Math.toDegrees(ra)));
         if (ha > Math.PI) ha -= 2*Math.PI;
         double phi = Math.toRadians(lat);
@@ -259,6 +285,8 @@ public class MainActivity extends Activity {
                 int count = aircraft == null ? 0 : aircraft.length();
                 Date now = new Date();
                 double[] moonNow = moonPosition(now, obsLat, obsLon);
+                double[] sunNow = sunPosition(now, obsLat, obsLon);
+                boolean solarWindow = sunNow[1] >= -1.0 && sunNow[1] <= 12.0;
                 for (int i=0; aircraft != null && i<count; i++) {
                     JSONObject a = aircraft.optJSONObject(i);
                     if (a == null || !a.has("lat") || !a.has("lon")) continue;
@@ -269,16 +297,25 @@ public class MainActivity extends Activity {
                     double planeAltM = altitudeFt * 0.3048;
                     double currentSep = angularSeparation(moonNow, apparentDirection(obsLat, obsLon, obsAlt, planeLat, planeLon, planeAltM));
                     double bestSep = currentSep; int bestSeconds = 0;
+                    double currentSunSep = solarWindow ? angularSeparation(sunNow, apparentDirection(obsLat, obsLon, obsAlt, planeLat, planeLon, planeAltM)) : Double.POSITIVE_INFINITY;
+                    double bestSunSep = currentSunSep; int bestSunSeconds = 0;
                     double speedMps = speedKt * 0.514444;
                     for (int seconds=5; seconds<=PREDICTION_SECONDS; seconds+=5) {
                         double[] future = destination(planeLat, planeLon, track, speedMps * seconds / 1000.0);
-                        double[] moonFuture = moonPosition(new Date(now.getTime() + seconds*1000L), obsLat, obsLon);
+                        Date futureTime = new Date(now.getTime() + seconds*1000L);
+                        double[] moonFuture = moonPosition(futureTime, obsLat, obsLon);
                         double sep = angularSeparation(moonFuture, apparentDirection(obsLat, obsLon, obsAlt, future[0], future[1], planeAltM));
                         if (sep < bestSep) { bestSep = sep; bestSeconds = seconds; }
+                        double[] sunFuture = sunPosition(futureTime, obsLat, obsLon);
+                        if (sunFuture[1] >= -1.0 && sunFuture[1] <= 12.0) {
+                            double sunSep = angularSeparation(sunFuture, apparentDirection(obsLat, obsLon, obsAlt, future[0], future[1], planeAltM));
+                            if (sunSep < bestSunSep) { bestSunSep = sunSep; bestSunSeconds = seconds; }
+                        }
                     }
                     String callsign = a.optString("flight", "").trim();
                     if (callsign.length()==0) callsign = a.optString("hex", "Aeronave");
-                    candidates.add(new Candidate(callsign, altitudeFt, speedKt, track, currentSep, bestSep, bestSeconds));
+                    candidates.add(new Candidate("LUNA · " + callsign, altitudeFt, speedKt, track, currentSep, bestSep, bestSeconds));
+                    if (bestSunSep < Double.POSITIVE_INFINITY) candidates.add(new Candidate("SOL · " + callsign, altitudeFt, speedKt, track, currentSunSep, bestSunSep, bestSunSeconds));
                 }
                 Collections.sort(candidates, new Comparator<Candidate>() {
                     @Override public int compare(Candidate x, Candidate y) { return Double.compare(x.bestSep, y.bestSep); }
@@ -289,15 +326,16 @@ public class MainActivity extends Activity {
                 int shown = 0;
                 for (Candidate c : candidates) {
                     if (c.bestSep <= MOON_LIMIT_DEG) {
-                        if (monitoring && c.seconds > 0 && c.seconds <= 60 && moonNow[1] > 0) notifyTransit(c);
-                        predictions.append("🎯 ").append(c.callsign).append("\n");
+                        boolean solar = c.callsign.startsWith("SOL · ");
+                        if (monitoring && c.seconds > 0 && c.seconds <= 60 && (!solar || solarWindow)) notifyTransit(c);
+                        predictions.append(solar ? "☀️ " : "🌙 ").append(c.callsign).append("\n");
                         predictions.append(c.seconds == 0 ? "Ya está dentro del umbral estimado" : "Posible cruce en unos " + c.seconds + " s").append("\n");
                         predictions.append(String.format(Locale.getDefault(), "Separación mínima: %.3f° · ahora: %.2f°\nAltitud: %.0f ft · velocidad: %.0f kt · rumbo: %.0f°\n\n",
                                 c.bestSep, c.currentSep, c.altitudeFt, c.speedKt, c.track));
                         shown++;
                     }
                 }
-                if (shown == 0) predictions.append("No se ha encontrado ningún posible cruce en los próximos 3 minutos. Esto no descarta cruces posteriores ni aviones que no estén siendo recibidos por ADS-B.");
+                if (shown == 0) predictions.append("No se ha encontrado ningún posible cruce lunar ni solar en los próximos 3 minutos. La búsqueda solar solo se activa cuando el Sol está entre -1° y 12° de altura; requiere filtro solar fotográfico delante del objetivo.");
                 StringBuilder traffic = new StringBuilder();
                 traffic.append("Aeronaves recibidas: ").append(count).append("\nCon datos utilizables: ").append(candidates.size()).append("\nFuente: adsb.lol\n\n");
                 for (int i=0; i<Math.min(candidates.size(), 12); i++) {
