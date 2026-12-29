@@ -21,6 +21,8 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.util.TypedValue;
 import org.json.JSONArray;
@@ -48,6 +50,7 @@ public class MainActivity extends Activity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private LocationManager locationManager;
     private TextView statusText, moonText, sunText, aircraftText, predictionText;
+    private RadarView radarView;
     private Button monitorButton;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean monitoring = false;
@@ -86,7 +89,12 @@ public class MainActivity extends Activity {
         addGap(root, 10);
         sunText = text("☀️  Calculando posición del Sol…", 17, true, Color.rgb(255, 205, 110));
         root.addView(sunText);
-        addGap(root, 10);
+        addGap(root, 18);
+        root.addView(text("RADAR CELESTE Y DE AVIONES", 18, true, Color.WHITE));
+        root.addView(text("Tu posición está en el centro. Los anillos representan alturas sobre el horizonte.", 12, false, Color.LTGRAY));
+        radarView = new RadarView(this);
+        root.addView(radarView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(330)));
+        addGap(root, 18);
         root.addView(text("VENTANA DE BÚSQUEDA SOLAR", 15, true, Color.WHITE));
         solarRangeText = text("De −1° a +12°", 14, true, Color.rgb(255, 205, 110));
         root.addView(solarRangeText);
@@ -108,7 +116,7 @@ public class MainActivity extends Activity {
         Button gpsButton = button("ACTUALIZAR UBICACIÓN");
         root.addView(gpsButton);
         gpsButton.setOnClickListener(v -> requestLocation());
-        Button aircraftButton = button("BUSCAR TRÁNSITOS LUNARES");
+        Button aircraftButton = button("BUSCAR TRÁNSITOS");
         root.addView(aircraftButton);
         aircraftButton.setOnClickListener(v -> loadAircraft());
         monitorButton = button("ACTIVAR VIGILANCIA AUTOMÁTICA");
@@ -116,7 +124,7 @@ public class MainActivity extends Activity {
         monitorButton.setOnClickListener(v -> toggleMonitoring());
         addGap(root, 18);
         root.addView(text("POSIBLES TRÁNSITOS", 18, true, Color.WHITE));
-        predictionText = text("Pulsa «Buscar tránsitos lunares» para analizar los aviones recibidos.", 14, false, Color.LTGRAY);
+        predictionText = text("Pulsa «Buscar tránsitos» para analizar los aviones recibidos.", 14, false, Color.LTGRAY);
         root.addView(predictionText);
         addGap(root, 20);
         root.addView(text("TRÁFICO AÉREO ANALIZADO", 18, true, Color.WHITE));
@@ -189,6 +197,7 @@ public class MainActivity extends Activity {
         if (!hasLocation) return;
         double[] p = moonPosition(new Date(), latitude, longitude);
         double[] sun = sunPosition(new Date(), latitude, longitude);
+        if (radarView != null) radarView.setCelestial(p, sun);
         moonText.setText(String.format(Locale.getDefault(), "🌙  LUNA\nAzimut: %.1f°\nAltura sobre el horizonte: %.1f°\n%s", p[0], p[1], p[1] > 0 ? "Visible sobre el horizonte." : "Bajo el horizonte."));
         sunText.setText(String.format(Locale.getDefault(), "☀️  SOL\nAzimut: %.1f°\nAltura sobre el horizonte: %.1f°\n%s", sun[0], sun[1], sun[1] > -1.0 ? "En zona de horizonte/visible: búsqueda solar activa." : "Bajo el horizonte: sin búsqueda solar ahora."));
     }
@@ -305,6 +314,7 @@ public class MainActivity extends Activity {
                 JSONObject json = new JSONObject(new String(out.toByteArray(), "UTF-8"));
                 JSONArray aircraft = json.optJSONArray("aircraft");
                 ArrayList<Candidate> candidates = new ArrayList<Candidate>();
+                final ArrayList<RadarTarget> radarTargets = new ArrayList<RadarTarget>();
                 int count = aircraft == null ? 0 : aircraft.length();
                 Date now = new Date();
                 double[] moonNow = moonPosition(now, obsLat, obsLon);
@@ -318,6 +328,10 @@ public class MainActivity extends Activity {
                     double speedKt = a.optDouble("gs", Double.NaN), track = a.optDouble("track", Double.NaN);
                     if (!finite(planeLat) || !finite(planeLon) || !finite(altitudeFt) || !finite(speedKt) || !finite(track)) continue;
                     double planeAltM = altitudeFt * 0.3048;
+                    double[] planeDirection = apparentDirection(obsLat, obsLon, obsAlt, planeLat, planeLon, planeAltM);
+                    float[] distance = new float[1];
+                    Location.distanceBetween(obsLat, obsLon, planeLat, planeLon, distance);
+                    radarTargets.add(new RadarTarget(planeDirection[0], planeDirection[1]));
                     double currentSep = angularSeparation(moonNow, apparentDirection(obsLat, obsLon, obsAlt, planeLat, planeLon, planeAltM));
                     double bestSep = currentSep; int bestSeconds = 0;
                     double currentSunSep = solarWindow ? angularSeparation(sunNow, apparentDirection(obsLat, obsLon, obsAlt, planeLat, planeLon, planeAltM)) : Double.POSITIVE_INFINITY;
@@ -366,12 +380,88 @@ public class MainActivity extends Activity {
                     traffic.append(c.callsign).append(" · separación mínima ").append(String.format(Locale.US, "%.2f°", c.bestSep)).append("\n");
                 }
                 final String pMessage = predictions.toString(), tMessage = traffic.toString();
-                runOnUiThread(() -> { predictionText.setText(pMessage); aircraftText.setText(tMessage); });
+                runOnUiThread(() -> {
+                    predictionText.setText(pMessage);
+                    aircraftText.setText(tMessage);
+                    if (radarView != null) radarView.setAircraft(radarTargets);
+                });
             } catch (Exception e) {
                 final String message = "No se pudieron consultar los vuelos: " + e.getMessage() + "\nComprueba tu conexión e inténtalo de nuevo.";
                 runOnUiThread(() -> { predictionText.setText(message); aircraftText.setText(message); });
             } finally { if (connection != null) connection.disconnect(); }
         });
+    }
+
+    private static class RadarTarget {
+        final double azimuth, altitude;
+        RadarTarget(double az, double alt) { azimuth = az; altitude = alt; }
+    }
+
+    private class RadarView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final ArrayList<RadarTarget> targets = new ArrayList<RadarTarget>();
+        private double[] moon, sun;
+        private final int grid = Color.rgb(42, 69, 91);
+        RadarView(Context context) { super(context); }
+        void setCelestial(double[] m, double[] s) { moon = m; sun = s; invalidate(); }
+        void setAircraft(ArrayList<RadarTarget> list) {
+            targets.clear();
+            if (list != null) targets.addAll(list);
+            invalidate();
+        }
+        private void line(Canvas c, float x1, float y1, float x2, float y2, int color) {
+            paint.setColor(color); paint.setStrokeWidth(dp(1)); paint.setStyle(Paint.Style.STROKE);
+            c.drawLine(x1, y1, x2, y2, paint);
+        }
+        private void label(Canvas c, String value, float x, float y, int color, float size, Paint.Align align) {
+            paint.setStyle(Paint.Style.FILL); paint.setColor(color); paint.setTextSize(size);
+            paint.setTypeface(Typeface.DEFAULT_BOLD); paint.setTextAlign(align); c.drawText(value, x, y, paint);
+        }
+        private void marker(Canvas c, double az, double alt, String symbol, int color, float size, float cx, float cy, float maxR) {
+            if (alt < 0 || alt > 90) return;
+            double angle = Math.toRadians(az);
+            float r = maxR * (float)(90.0 - alt) / 90.0f;
+            float x = cx + (float)Math.sin(angle) * r, y = cy - (float)Math.cos(angle) * r;
+            paint.setStyle(Paint.Style.FILL); paint.setColor(color); c.drawCircle(x, y, size, paint);
+            label(c, symbol, x + dp(8), y - dp(7), color, dp(11), Paint.Align.LEFT);
+        }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth(), h = getHeight();
+            canvas.drawColor(Color.rgb(5, 14, 28));
+            float cx = w / 2f, cy = h / 2f + dp(3);
+            float radius = Math.min(w * 0.40f, h * 0.38f);
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(1.2f)); paint.setColor(grid);
+            canvas.drawCircle(cx, cy, radius, paint);
+            for (int elevation = 15; elevation <= 75; elevation += 15) {
+                float rr = radius * (90 - elevation) / 90f;
+                paint.setColor(elevation == 15 ? Color.rgb(48, 86, 108) : grid);
+                canvas.drawCircle(cx, cy, rr, paint);
+                label(canvas, elevation + "°", cx + dp(6), cy - rr + dp(12), Color.rgb(115, 155, 181), dp(10), Paint.Align.LEFT);
+            }
+            line(canvas, cx-radius, cy, cx+radius, cy, grid);
+            line(canvas, cx, cy-radius, cx, cy+radius, grid);
+            line(canvas, cx-radius*.71f, cy-radius*.71f, cx+radius*.71f, cy+radius*.71f, Color.rgb(29,49,68));
+            line(canvas, cx+radius*.71f, cy-radius*.71f, cx-radius*.71f, cy+radius*.71f, Color.rgb(29,49,68));
+            label(canvas, "N", cx, cy-radius-dp(8), Color.rgb(126,190,218), dp(16), Paint.Align.CENTER);
+            label(canvas, "S", cx, cy+radius+dp(18), Color.rgb(126,190,218), dp(16), Paint.Align.CENTER);
+            label(canvas, "E", cx+radius+dp(9), cy+dp(5), Color.rgb(126,190,218), dp(16), Paint.Align.LEFT);
+            label(canvas, "W", cx-radius-dp(9), cy+dp(5), Color.rgb(126,190,218), dp(16), Paint.Align.RIGHT);
+            paint.setStyle(Paint.Style.FILL); paint.setColor(Color.rgb(31,205,166)); canvas.drawCircle(cx,cy,dp(8),paint);
+            paint.setStyle(Paint.Style.STROKE); paint.setStrokeWidth(dp(2)); canvas.drawCircle(cx,cy,dp(14),paint);
+            if (moon != null) marker(canvas, moon[0], moon[1], "L", Color.rgb(174,211,240), dp(7), cx,cy,radius);
+            if (sun != null) marker(canvas, sun[0], sun[1], "S", Color.rgb(255,190,48), dp(8), cx,cy,radius);
+            int visible = 0;
+            for (RadarTarget target : targets) {
+                if (target.altitude < 0 || target.altitude > 90) continue;
+                double angle = Math.toRadians(target.azimuth);
+                float rr = radius * (float)(90.0-target.altitude)/90.0f;
+                float x = cx+(float)Math.sin(angle)*rr, y = cy-(float)Math.cos(angle)*rr;
+                paint.setStyle(Paint.Style.FILL); paint.setColor(Color.rgb(120,190,255)); canvas.drawCircle(x,y,dp(4),paint);
+                visible++;
+            }
+            label(canvas, visible + " aviones sobre el horizonte", dp(10), h-dp(8), Color.rgb(145,174,194), dp(10), Paint.Align.LEFT);
+        }
     }
 
     private static class Candidate {
